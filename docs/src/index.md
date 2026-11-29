@@ -15,8 +15,15 @@ using Pkg
 Pkg.add("TransitionFunctionIteration")
 ```
 
-Requires Julia 1.12 or later. Install StaticArrays and StructArrays as well to run the model
-examples and the file that `generate_template` writes.
+Requires Julia 1.12 or later. To run the model examples and the file that `generate_template`
+writes, also install StaticArrays and StructArrays:
+
+```julia
+Pkg.add(["StaticArrays", "StructArrays"])
+```
+
+Saving and loading results is optional and needs further packages, OutputVault and Parquet2; see
+[Saving and Loading Results](@ref).
 
 ## How a solution is represented
 
@@ -46,8 +53,8 @@ Function Iteration (STPFI) solves for policies and next-period states jointly;
 - [Implementing a Model](@ref): write your own equations, grids and model-specific calculations.
 - [Simulation and Analysis](@ref): simulate a solution, check errors and plot impulse responses.
 - [Moments and Comparing Economies](@ref): build tables of results across economies.
-- [Tables and Provenance](@ref): read result tables and save them with their metadata.
-- [Saving and Comparing Results with OutputVault](@ref): save solutions and compare runs on disk.
+- [Saving and Loading Results](@ref): keep solutions and results on disk and compare saved runs
+  (optional).
 
 ## References
 

@@ -45,6 +45,22 @@ end
 
 
 
+"""
+    normalize_next_period_values(np, mdl, mode) -> NextPeriod
+
+Transform expectations before [`calc_eqm`](@ref) uses them. Use this when the transformation needs
+an expectation over all next-period states. An example is dividing by an Epstein-Zin certainty
+equivalent.
+
+Define a method for your model type. The default returns `np` unchanged.
+
+`np` is built from the results of [`compute_next_period_values`](@ref). It holds `expectations`,
+`continuations` for each next-period exogenous state, and their probabilities `prnext`. Return
+`NextPeriod(; expectations, continuations, prnext = np.prnext)`.
+
+The method is also called for the steady state. There `np` has a single state. Each continuation is
+a scalar, and `prnext` has one element equal to 1.
+"""
 function normalize_next_period_values(np, mdl::AbstractModel, mode::EvaluationMode)
     # Placeholder for any normalization logic needed for expectations and continuations
     # after the initial taking of expecatations. E.g.,

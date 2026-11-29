@@ -191,7 +191,7 @@ or custom error measures:
 | `forecasts_from_policy(state, policy, mdl)` | Current-period quantities that next period's expectations depend on (a forecasting function `Ffct`) |
 | `augment_errors(obj, state, out, trans)` | Add model-specific convergence diagnostics to the error output |
 | `normalize_next_period_values(np, mdl, mode)` | Transform expectations before they enter `calc_eqm` |
-| `normalize_fx_errors(mdl, fx_nt, simvars)` | Normalize residuals for comparability |
+| `normalize_fx_errors(mdl, fx_nt, simvars)` | Rescale the equation errors that `simulate` reports (default: unchanged) |
 | `initial_guess_from_stv(stv, mdl)` | Adjust the steady-state values before initializing interpolants |
 | `vals_from_policy(state, policy, mdl)` | `Vfct` values as functions of the policy, for the fixed-point steady state (default: the policy itself) |
 
@@ -295,7 +295,7 @@ Add model-specific accuracy checks with `augment_errors(obj, state, out, trans)`
 compare recomputed consumption with its interpolated value:
 
 ```julia
-function augment_errors(obj, state, out, trans)
+function augment_errors(obj::ModelSolution{<:MyModel}, state, out, trans)
     C_gap = out.simvars.C - obj.Vfct(state).C   # recomputed vs. interpolated
     return (; C_gap), (;)
 end

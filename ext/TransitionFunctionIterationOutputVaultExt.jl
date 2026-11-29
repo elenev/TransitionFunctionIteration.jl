@@ -94,7 +94,11 @@ function TFI.save_result(rf::RunHandle, result; start = :ss, dirty_repo_check::S
         save_result_item(rf, "stats", result.stats)
     end
     if has(:irf)
-        save_result_item(rf, "irf/$start", result.irf)
+        # one IRFResult is saved under the label `start`; each entry of a NamedTuple under its name
+        irfs = result.irf isa TFI.IRFResult ? (; Symbol(start) => result.irf) : result.irf
+        for (label, irf) in pairs(irfs)
+            save_result_item(rf, "irf/$label", irf)
+        end
     end
     if has(:recursions)
         for (k, v) in pairs(result.recursions)
@@ -215,6 +219,31 @@ const SHAPES = (
 
 const RunsByName = NamedTuple{<:Any, <:Tuple{Vararg{RunHandle}}}
 
+"""
+    compare_economies(moments, runs; start = :ss, base = 1, compare_transform = true,
+                      parameters = nothing) -> MomentArray
+
+Compare moments across saved runs. The table has one row for each moment and one column for each
+run. Only the numbers that the moments need are read, so no model is required.
+
+Requires `using OutputVault, Parquet2`.
+
+- `moments`: a NamedTuple of [`AbstractMoment`](@ref TransitionFunctionIteration.AbstractMoment)s. A variable name such as `:C` stands for
+  `SimulationMoment(:C)`.
+- `runs`: a `RunPattern`, or a NamedTuple of `RunHandle`s. With a `RunPattern`, each column is named
+  after the run's variant, so the variants must differ.
+- `start`: the label of the saved impulse responses.
+- `base`: the run that the others are compared with, given by name or position. It must be one of
+  the `runs` and have at least one of the moments. Otherwise an `ArgumentError` is thrown.
+- `compare_transform`: if `true`, each run other than the base shows the moment's
+  `compare_transformation` of its value, with the base's value as the basis. If `false`, each run
+  shows its own value.
+- `parameters`: model parameters to show above the moments. Use `:distinct` for those that differ
+  across runs, or list their names. By default, none are shown.
+
+A cell is `missing` if the run lacks what the moment needs. In a comparison with the base, it is also
+`missing` if the base lacks it. A run with none of the moments is left out with a warning.
+"""
 function TFI.compare_economies(moments::NamedTuple, runs::Union{RunPattern, RunsByName}; start = :ss,
                                parameters = nothing, base::Union{Integer, Symbol} = 1, kwargs...)
     moments = TFI._as_moments(moments)

@@ -22,7 +22,12 @@ abstract type AbstractSteadyState end
 "Abstract dispatch tag for evaluation context."
 abstract type EvaluationMode end
 
-"Abstract dispatch tag for solution method."
+"""
+How [`main_execute!`](@ref) solves the model, chosen with its `solmethod` keyword. Use
+[`TFIMethod`](@ref)`()`, the default, for most models. Use [`STPFIMethod`](@ref)`()` when a policy
+affects the equations only through next-period states or forecasting values. See
+[Choosing a solution method](@ref).
+"""
 abstract type SolutionMethod end
 
 "Abstract dispatch tag for steady-state solution method."

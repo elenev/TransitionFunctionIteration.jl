@@ -105,8 +105,8 @@ Assembled solution container for an economic model.
 - `Ffct`: forecasting function `Interpolant`, or `nothing` (default) if the model has none.
   Forecasting values are current-period choices that next period's expectations depend on
   beyond the next-period state (e.g. the portfolio entering a next-period consumption stage).
-  Unlike `Vfct`, `Ffct` is evaluated at the current state; its values are attached to every
-  next-period point by `forecast_next`. See `forecasts_from_policy`.
+  Unlike `Vfct`, `Ffct` is evaluated at the current state. Its values are therefore the same at
+  every next-period point. See [`forecasts_from_policy`](@ref).
 """
 @kwdef struct ModelSolution{M<:AbstractModel,
             E<:AbstractExogenv,

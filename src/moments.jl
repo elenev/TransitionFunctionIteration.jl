@@ -27,10 +27,6 @@ A specification of one number per economy: a statistic of a simulated variable
 ([`SimulationMoment`](@ref)), a point on an impulse response ([`ImpulseMoment`](@ref)), a model
 parameter ([`ParameterMoment`](@ref)) or a function of other moments ([`CalculatedMoment`](@ref)).
 Read it with [`getmoment`](@ref), tabulate it with [`compare_economies`](@ref).
-
-The interface of a moment type: an `extract_moment_values` method for each kind of source it can be read from,
-and the accessors `transformation` and `compare_transformation` (by default the fields of those
-names).
 """
 abstract type AbstractMoment end
 
@@ -76,16 +72,18 @@ SimulationMoment(var::Symbol; kwargs...) = SimulationMoment(; var, kwargs...)
     ImpulseMoment(; var, shock, period, stat=:mean, basis=:uncond, transformation=Transformations.Level(),
                     compare_transformation=Transformations.Level())
 
-A point on an impulse response: `stat` of `var` under `shock`, `period` periods into the IRF
-(`period` indexes the IRF lines, so it is the `__period` of the IRF table; 1 is the starting period).
+A point on an impulse response: `stat` of `var` under `shock` in `period`. Period 1 is the starting
+period.
 
-For a transformation that needs a basis, `basis` names the reference shock path (default `:uncond`),
-read at the same variable, statistic and period. Thus `DiffLevel` is the response and `RatioPct`
-the percentage response relative to that path. A transformation that ignores the basis, such as
-`Level`, reads only `shock`; the reference path need not exist. See
+Some transformations need a basis. It is the same variable, statistic and period under the `basis`
+shock, by default `:uncond`. For example, `DiffLevel` gives the response and `RatioPct` the
+percentage response. Transformations such as `Level` need no basis. See
 [`Transformations.requires_basis`](@ref).
-`compare_transformation` compares the reported values (the responses, for `DiffLevel`) of two
-economies, as for a [`SimulationMoment`](@ref).
+
+`DiffInitLevel` and `DiffInitPct` measure the change from period 1 of `shock`.
+
+`compare_transformation` compares the reported values of two economies, as for a
+[`SimulationMoment`](@ref).
 """
 @kwdef struct ImpulseMoment{T<:Transformations.AbstractTransformation, CT<:Transformations.AbstractTransformation} <: AbstractMoment
     var::Symbol
@@ -115,19 +113,19 @@ ParameterMoment(name::Symbol; kwargs...) = ParameterMoment(; name, kwargs...)
     CalculatedMoment(f, inputs; transformation=Transformations.Level(),
                      compare_transformation=Transformations.Level())
 
-A function of other moments: `f(nt)` where `nt` is a `NamedTuple` with the keys of `inputs` and, as
-values, the inputs read from the same economy with their own `transformation`s (their
-`compare_transformation`s are ignored: a comparison across economies is made once, on the result).
-`inputs` is a `NamedTuple` of moments, which may themselves be `CalculatedMoment`s.
+A moment computed from other moments, such as a ratio of two means.
+
+`inputs` is a NamedTuple of moments. `f` receives a NamedTuple with the same names. It holds the
+value of each input in one economy.
 
 ```julia
-CalculatedMoment(nt -> nt.irf_C / nt.irf_Y, (irf_C = ImpulseMoment(:C, :hike, 3), irf_Y = ImpulseMoment(:Y, :hike, 3)))
+CalculatedMoment(m -> m.C / m.Y, (C = SimulationMoment(:C), Y = SimulationMoment(:Y)))
 ```
 
-[`@CalculatedMoment`](@ref) writes the same thing as an expression. The `transformation` is applied
-to the result without a basis. The type is inferable when `f` is, and a lambda is a type of its own,
-so two specs with equal lambdas are not `==` and a spec cannot be stored by content; use a named
-function or a callable struct for that.
+Each input uses its own `transformation`. The inputs' `compare_transformation`s are not used. The
+keywords `transformation` and `compare_transformation` apply to the result of `f`.
+
+[`@CalculatedMoment`](@ref) is a shorter way to write the same thing.
 """
 struct CalculatedMoment{F, M<:NamedTuple, T<:Transformations.AbstractTransformation, CT<:Transformations.AbstractTransformation} <: AbstractMoment
     f::F
@@ -205,23 +203,27 @@ end
 
 """
     @CalculatedMoment expression
-    @CalculatedMoment names expression
+    @CalculatedMoment moments expression
 
-A [`CalculatedMoment`](@ref) written as an expression of moments. Every function call in the
-expression is evaluated as `lifted(f, args...)`: the plain call if no argument is a moment (so
-`SimulationMoment(:C)` is still a moment), otherwise a `CalculatedMoment` of the moment arguments, with
-the other arguments as constants. Any function of numbers works, operators included, and the result
-may be used in further expressions.
+Write a [`CalculatedMoment`](@ref) as an ordinary expression.
 
 ```julia
-ols = @CalculatedMoment cor_C_Y * sd_C / sd_Y    # three moments in scope
-@CalculatedMoment sqrt(SimulationMoment(:K; stat = :std)^2 + 2.0)
+mean_C = SimulationMoment(:C)
+mean_Y = SimulationMoment(:Y)
+ratio  = @CalculatedMoment mean_C / mean_Y
 ```
 
-With `names` (a NamedTuple or Dict of moments), a bare name that is not a variable in scope is read
-as `names[:name]`, so `@CalculatedMoment moments mean_C / mean_Y` refers to named moments directly; a
-name that is neither is an error. Only calls are lifted: `if`, `&&`, broadcasting and anonymous
-functions are left as they are, and a moment passed as a keyword argument is not lifted.
+You can use any function of numbers, including operators. Values that are not moments are constants.
+
+With a first argument `moments`, a NamedTuple or Dict, names can refer to its entries. A variable
+with the same name takes precedence.
+
+```julia
+@CalculatedMoment moments mean_C / mean_Y
+```
+
+Moments can only be positional arguments of function calls. They do not work with `if`, `&&`,
+broadcasting, anonymous functions or keyword arguments.
 """
 macro CalculatedMoment(ex)
     return esc(lift_calls(ex, nothing))
@@ -267,10 +269,11 @@ end
 ## Reading a moment: value, basis and initial value
 
 """
-    extract_moment_values(source, moment) -> (value, basis)
+    extract_moment_values(source, moment) -> (value, basis) or (value, basis, init)
 
 The moment's value in `source` before its transformation, and the basis the transformation uses
-(`nothing` for the transformation's default).
+(`nothing` for the transformation's default). An [`ImpulseMoment`](@ref) has a third element, the
+transformation's `init`: the same variable, statistic and shock in the starting period.
 """
 function extract_moment_values end
 
@@ -339,15 +342,20 @@ _transform(t, value, basis, init) = t(value; basis, init)
     getmoment(source, moment::AbstractMoment)
     getmoment(economies, moment, economy, base=1)
 
-The moment's value in `source` (`describe(...).moments` for a [`SimulationMoment`](@ref), an
-[`IRFResult`](@ref) for an [`ImpulseMoment`](@ref), or an [`EconomyResult`](@ref) for any), with its
-`transformation` applied.
+Return the value of `moment`, with its `transformation` applied.
 
-With `economies` (a NamedTuple of sources, keyed by economy name) the moment is read for
-`economy`: its reported value (`transformation` applied) if `economy` is the `base` (a name or
-position), otherwise `compare_transformation` of the economy's reported value with the base's
-reported value as the basis. With the default `Level` comparison, every economy shows its own
-reported value.
+`source` can be an [`EconomyResult`](@ref) for any moment. It can also be `describe(...).moments`
+for a [`SimulationMoment`](@ref), or an [`IRFResult`](@ref) for an [`ImpulseMoment`](@ref).
+
+The second form reads one cell of a [`compare_economies`](@ref) table. `economies` is a NamedTuple
+of sources. `economy` is the name of one of them.
+
+For the base economy, you get the moment's value. For another economy, the moment's
+`compare_transformation` compares its value with the value of the base economy. By default, this
+changes nothing.
+
+Give `base` as a name or a position. It is the first economy by default. An `ArgumentError` is
+thrown if there is no such economy.
 """
 getmoment(source, m::AbstractMoment) = _transform(transformation(m), extract_moment_values(source, m)...)
 

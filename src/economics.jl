@@ -174,17 +174,47 @@ end
 
 
 # Asset returns
+"""
+    return_on_ex_price(p, p′, d′ = 0.0, G = 1.0)
+    return_on_ex_price(p, d = zeros(size(p)), G = ones(size(p)))
+
+Net return on an asset with ex-dividend price `p`: `(p′ + d′) / p * G - 1`.
+
+With series of length `T`, return the `T - 1` values `(p[t+1] + d[t+1]) / p[t] * G[t+1] - 1`.
+
+`G` is the gross trend growth factor of detrended prices and dividends.
+"""
 @inline return_on_ex_price(p::Real, p′::Real, d′::Real = 0.0, G=1.0) = 
     (p′ + d′) / p        * G - 1
 @inline return_on_ex_price(p::AbstractVector{<:Real}, d::AbstractVector{<:Real} = zeros(size(p)), G::AbstractVector{<:Real}=ones(size(p))) = 
     return_on_ex_price.(p[1:end-1], p[2:end], d[2:end], G[2:end])
 
+"""
+    return_on_cum_price(p, p′, d = 0.0, G = 1.0)
+    return_on_cum_price(p, d = zeros(size(p)), G = ones(size(p)))
+
+Net return on an asset whose price `p` includes the current dividend `d`: `p′ / (p - d) * G - 1`.
+
+With series of length `T`, return the `T - 1` values `p[t+1] / (p[t] - d[t]) * G[t+1] - 1`.
+
+`G` is the gross trend growth factor of detrended prices.
+"""
 @inline return_on_cum_price(p::Real,  p′::Real, d::Real = 0.0, G=1.0) = 
     p′        / (p-d)    * G - 1
 @inline return_on_cum_price(p::AbstractVector{<:Real}, d::AbstractVector{<:Real} = zeros(size(p)), G::AbstractVector{<:Real}=ones(size(p))) = 
     return_on_cum_price.(p[1:end-1], p[2:end], d[1:end-1], G[2:end])
 
 # Growth rates
+"""
+    growth_rate(x, x′, G = 1.0)
+    growth_rate(x, G = ones(size(x)))
+
+Net growth rate `x′ / x * G - 1`.
+
+With a series of length `T`, return the `T - 1` values `x[t+1] / x[t] * G[t+1] - 1`.
+
+`G` is the gross trend growth factor of a detrended variable.
+"""
 @inline growth_rate(x::Real, x′::Real, G=1.0) = return_on_ex_price(x, x′, 0.0, G)
 @inline growth_rate(x::AbstractVector{<:Real}, G::AbstractVector{<:Real}=ones(size(x))) = growth_rate.(x[1:end-1], x[2:end], G[2:end])
 

@@ -165,6 +165,15 @@ end
             # another starting point is another folder
             save_result(rf, (; irf); start = :boom)
             @test keys(load_result(rf, :irf)) == (:boom, :ss)
+
+            # a loaded run saves again, with each IRF under its own name
+            loaded = load_result(rf; model = ngm)
+            rf2 = RunHandle("ngm"; branch = "main", experdef = "again")
+            save_result(rf2, loaded)
+            again = load_result(rf2; model = ngm)
+            @test keys(again) == keys(loaded)
+            @test keys(again.irf) == (:boom, :ss)
+            @test again.irf.boom.means == irf.means && again.irf.ss.means == irf.means
         end
     end
 

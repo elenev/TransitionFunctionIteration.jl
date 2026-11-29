@@ -6,9 +6,22 @@ consumption `C`; output is `A * K^α`, and unconsumed output adds to next period
 depreciation. Productivity follows a discretized AR(1) process, and the consumption policy
 satisfies the Euler equation.
 
-Install `TransitionFunctionIteration` and `StaticArrays` in your Julia project, then run the blocks
-below in order, or run the complete model in `examples/ngm.jl`. StaticArrays supplies the small
-fixed-size vectors used in the model equations. The later guides use the same model.
+Install the package and StaticArrays, which supplies the small fixed-size vectors used in the model
+equations:
+
+```julia
+using Pkg
+Pkg.add(["TransitionFunctionIteration", "StaticArrays"])
+```
+
+Then run the blocks below in order, or run the complete model that ships with the package:
+
+```julia
+using TransitionFunctionIteration
+include(joinpath(pkgdir(TransitionFunctionIteration), "examples", "ngm.jl"))
+```
+
+The later guides use the same model.
 
 ## Step 1: Define the model
 
@@ -168,11 +181,12 @@ compared with `uncond`:
 irf.means.shock_5.C .- irf.means.uncond.C
 ```
 
-Name the shocks yourself by giving each a forced path of exogenous state indices:
+Name the shocks yourself by giving each a forced path of exogenous state indices. Include the
+no-shock path, with an empty vector, to compare them with:
 
 ```@example qs
-irf_named = simulate_irf(obj, simseries; shocks = (up = 5, down = 1))
-propertynames(irf_named.means)
+irf_named = simulate_irf(obj, simseries; shocks = (uncond = Int[], up = 5, down = 1))
+irf_named.means.up.C .- irf_named.means.uncond.C
 ```
 
 ## Step 7: All steps at once
@@ -192,4 +206,4 @@ keys(result)
 - [Simulation and Analysis](@ref): simulation options, conditional moments, impulse responses and
   plots.
 - [Moments and Comparing Economies](@ref): tables of moments across economies.
-- [Tables and Provenance](@ref): passing results to any Tables.jl-compatible writer, and saving them.
+- [Saving and Loading Results](@ref): keeping solutions and results on disk (optional).

@@ -103,11 +103,30 @@ end
 # Overload when some Vfct variables are functions of the policy but not policies themselves.
 # Vfct variables that depend on expectations (e.g. value functions) are not returned here: the
 # fixed-point steady state treats them as unknowns (FixedPointSteadyStateMode's eqmvalguesses).
+"""
+    vals_from_policy(state, policy, mdl) -> NamedTuple
+
+Compute `Vfct` variables from the current state and policy. [`FixedPointSteadyStateMode`](@ref) uses
+them as next period's values. [`main_setup`](@ref) uses them to check a steady state from the other
+modes. The default returns `policy`.
+
+Define a method for your model type if [`compute_next_period_values`](@ref) reads a variable that is
+not a policy. Return that variable and the policies it reads. Leave out variables that depend on
+expectations, such as value functions. In `FixedPointSteadyStateMode`, pass guesses for those as
+`eqmvalguesses`.
+"""
 function vals_from_policy(state, policy, model::AbstractModel, args...)
     return policy
 end
 
 # Default initial guess is the steady state 
+"""
+    initial_guess_from_stv(stv, mdl) -> SteadyState
+
+Adjust the steady state before [`main_setup`](@ref) builds the grids, bounds and initial functions
+from it. For example, correct a value function for risk. Define a method for `stv::SteadyState` and
+your model type. The default returns `stv` unchanged.
+"""
 function initial_guess_from_stv(stv::SteadyState, model::AbstractModel)
     return stv
 end
@@ -191,6 +210,22 @@ function steadystate(mdl::AbstractModel, mode::FixedPointSteadyStateMode)
 end
 
 # Default is unbounded, but users can define their own bounds by overloading this method for their SteadyState type.
+"""
+    bounds(stv) -> (policy_bounds, endog_bounds)
+    bounds(mdl, policies, transitions) -> (policy_bounds, transition_bounds)
+    bounds(mdl, policies, transitions, eqmvalguesses) -> (policy_bounds, transition_bounds, value_bounds)
+
+Set the admissible values of variables. Each result is a NamedTuple with one bound for each
+variable. The bounds are `Unbounded()`, `LowerBounded(l)`, `UpperBounded(u)`,
+`IntervalBounded(l, u)`, `PositiveBounded()` and `NegativeBounded()`. By default, all variables are
+unbounded.
+
+- `bounds(stv::SteadyState{MyModel})` applies to the solution, with every steady-state mode. Give a
+  bound for each policy in `stv.guess` and each state in `stv.endog`.
+- `bounds(mdl::MyModel, policies, transitions)` applies to the unknowns of
+  [`FixedPointSteadyStateMode`](@ref).
+- The four-argument method also bounds `eqmvalguesses`. By default these are unbounded.
+"""
 function bounds(stv::SteadyState)
     return map( _ -> Unbounded(), stv.guess), map( _ -> Unbounded(), stv.endog)
 end
@@ -211,6 +246,15 @@ function explicit_parameters(::T) where {T<:AbstractModel}
     return fieldnames(T)
 end
 
+"""
+    update_model(mdl; kwargs...)
+    update_model(mdl, newparams::NamedTuple)
+
+Return a copy of `mdl` with some parameters changed, for example `update_model(mdl; σ = 0.03)`.
+
+It calls the model type's keyword constructor with all fields of `mdl` and the new values. Define the
+model with `@kwdef`, or write such a constructor.
+"""
 function update_model(mdl::T, newparams::NamedTuple) where {T<:AbstractModel}
     oldparams = (; (k => getproperty(mdl, k) for k in explicit_parameters(mdl) )...)
     return T(; merge(oldparams, newparams)...)

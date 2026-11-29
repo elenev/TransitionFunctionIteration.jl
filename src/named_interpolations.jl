@@ -311,6 +311,13 @@ named_coefficients(fct::Interpolant; kwargs...) = named_coefficients(fct, NamedT
 "Return the number of output functions (components) of the interpolant."
 @inline nof(fct::AbstractInterpolant) = length(varnames(fct))
 
+"""
+    elsize(fct) -> Tuple
+
+Return the size of the values that the interpolant `fct` stores at each grid point. For policy and
+value functions it is `(nof(fct),)`. For transition functions it is `(nof(fct), n)`, where `n` is the
+number of exogenous states.
+"""
 @inline elsize(fct::AbstractInterpolant) = (size ∘ first ∘ coefficients)(fct)
 
 # 1. Helper to uniformly extract scalars from vectors and SVectors from matrices
@@ -375,7 +382,19 @@ end
 @inline varnames(exogenv::Exogenv) = propertynames(exogenv.pts)
 
 @inline points(exogenv::Exogenv) = exogenv.pts
+"""
+    transition_matrix(exogenv)
+
+Return the transition matrix of the exogenous process. Entry `(i, j)` is the probability of moving
+from state `i` to state `j`.
+"""
 @inline transition_matrix(exogenv::Exogenv) = exogenv.mtrans
+"""
+    conditional_distro(exogenv, state_idx)
+
+Return the probabilities of next period's exogenous states, given the current state `state_idx`.
+This is row `state_idx` of [`transition_matrix`](@ref).
+"""
 @inline conditional_distro(exogenv::AbstractExogenv, state_idx) = view(transition_matrix(exogenv), state_idx, :)
 #@inline conditional_distro(exogenv::Exogenv, state_idx) = transition_matrix(exogenv)[state_idx, :]
 

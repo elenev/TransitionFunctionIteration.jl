@@ -1,3 +1,9 @@
+"""
+Transformations of moments and impulse responses, such as annualized values or percentage responses.
+Pass them to the `transformation` and `compare_transformation` keywords of moments, or to
+`ReportedVariable`. The module exports no names, so import the ones you use:
+`using TransitionFunctionIteration.Transformations: RatioPct`.
+"""
 module Transformations
 
 public AbstractTransformation, requires_basis
@@ -7,6 +13,14 @@ public DiffLevel, DiffAnnLevel, DiffAnnInvLevel, DiffAnnQuadLevel, DiffPct, Diff
 
 ## Structs
 
+"""
+Supertype of transformations. Call a transformation `t` as `t(x; basis, init)`. `basis` is the
+reference value. Its default is 1 for ratio types and 0 otherwise. `init` is the starting value, by
+default `x[1]`.
+
+To define your own, create a subtype with a method
+`(t::MyTransformation)(x, basis, trend, basistrend, init)`. See [`requires_basis`](@ref).
+"""
 abstract type AbstractTransformation end
 
 """
@@ -21,34 +35,54 @@ requires_basis(::AbstractTransformation) = true
 Base.broadcastable(t::Type{<:AbstractTransformation}) = Ref(t)
 
 # Levels
+"`x`, unchanged."
 struct Level        <: AbstractTransformation end
+"`4x`: a quarterly flow at an annual rate."
 struct AnnLevel     <: AbstractTransformation end
+"`x / 4`."
 struct AnnInvLevel  <: AbstractTransformation end
+"`2x`: a quarterly standard deviation at an annual rate."
 struct AnnQuadLevel <: AbstractTransformation end
 
 # Percentages
+"`100x`."
 struct Pct          <: AbstractTransformation end
+"`400x`: a quarterly flow at an annual rate, times 100."
 struct AnnPct       <: AbstractTransformation end
+"`25x`: `x / 4`, times 100."
 struct AnnInvPct    <: AbstractTransformation end
+"`200x`: a quarterly standard deviation at an annual rate, times 100."
 struct AnnQuadPct   <: AbstractTransformation end
 
 # Differences from (e.g. unconditional) baseline
+"`x - basis`."
 struct DiffLevel        <: AbstractTransformation end
+"`4 (x - basis)`."
 struct DiffAnnLevel     <: AbstractTransformation end
+"`(x - basis) / 4`."
 struct DiffAnnInvLevel  <: AbstractTransformation end
+"`2 (x - basis)`."
 struct DiffAnnQuadLevel <: AbstractTransformation end
 
+"`100 (x - basis)`."
 struct DiffPct          <: AbstractTransformation end
+"`400 (x - basis)`."
 struct DiffAnnPct       <: AbstractTransformation end
+"`25 (x - basis)`."
 struct DiffAnnInvPct    <: AbstractTransformation end
+"`200 (x - basis)`."
 struct DiffAnnQuadPct   <: AbstractTransformation end
 
 # Ratio differences from (e.g. unconditional) baseline
+"`100 (x / basis - 1)`."
 struct RatioPct       <: AbstractTransformation end
+"`100 (x / basis - 1)`, labeled as annual in plots."
 struct RatioAnnPct    <: AbstractTransformation end
 
 # Differences from initial level
+"`x - init`."
 struct DiffInitLevel        <: AbstractTransformation end
+"`100 (x - init) / init`."
 struct DiffInitPct          <: AbstractTransformation end
 
 requires_basis(::Union{Level,AnnLevel,AnnInvLevel,AnnQuadLevel,
