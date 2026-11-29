@@ -47,7 +47,7 @@ function Exogenv(model::IntermediaryAssetPricingModel)
     return ExogenvAR1(; σ=σ, ρ=ρ, μ=gbar, jensen=true, n=model.N_G, transform=exp, shock_name=:G)
 end
 
-function bounds(::IntermediaryAssetPricingModel, policies::NamedTuple, transitions::NamedTuple) 
+function bounds(::SteadyState{IntermediaryAssetPricingModel})
     policy_bounds = (C = PositiveBounded(), q = PositiveBounded(), x = Unbounded(), μ = PositiveBounded(), p = PositiveBounded(), λ = Unbounded())
     transition_bounds = (K = PositiveBounded(), L = PositiveBounded())
     return policy_bounds, transition_bounds
