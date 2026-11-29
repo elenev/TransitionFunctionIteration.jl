@@ -8,7 +8,8 @@
 #   - variable bounds, initial_guess_from_stv and vals_from_policy
 #   - normalization of expectations and of equation errors (normalize_next_period_values,
 #     normalize_fx_errors)
-#   - augment_simulation, for variables built from consecutive periods (growth rates, returns)
+#   - augment_simulation and dynamic_depth, for variables built from consecutive periods (growth
+#     rates, returns)
 #   - the solve_and_simulate wrapper with options for each stage (setup, solve, describe, IRF),
 #     conditional moments (describe filters) and IRFs that keep the paths of chosen variables
 #
@@ -19,7 +20,7 @@ using TransitionFunctionIteration, StaticArrays, StructArrays
 # Explicitly import functions that must be overloaded
 import TransitionFunctionIteration: Exogenv, calc_eqm, define_endog_grids, steadystate_system, 
     initial_guess_from_stv, compute_next_period_values, vals_from_policy, bounds, 
-    normalize_next_period_values, normalize_fx_errors, augment_simulation
+    normalize_next_period_values, normalize_fx_errors, augment_simulation, dynamic_depth
 
 # Import some other functions for convenience
 import TransitionFunctionIteration: crra, cobb_douglas, cobb_douglas_prime, ces, epstein_zin_ce,
@@ -265,7 +266,7 @@ function calc_eqm(state, policy, model::IntermediaryAssetPricingModel, np::NextP
             E_rS  = np.expectations.QG / (Q - d) - 1
             E_xrS = E_rS - r
             E_rK   = RK - 1
-            simvars = (; Y, RK, i, I = i*K, N, BH, BI, D, w, d, x,
+            simvars = (; Y, RK, i, I = i*K, N, BH, BI, D, w, d, x, p,
                 bind = λ > 0, r, E_rS, E_xrS)
             simvars = merge(vals, simvars)
 
@@ -299,6 +300,9 @@ function augment_simulation(sim::StructVector, mdl::IntermediaryAssetPricingMode
 
     return (; growth_rates..., rS, xrS, rK, xrK)
 end
+
+# the growth rates and returns compare consecutive periods: simulate keeps one earlier period for them
+dynamic_depth(::IntermediaryAssetPricingModel) = 1
 
 mdl = IntermediaryAssetPricingModel()
 

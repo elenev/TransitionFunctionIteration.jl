@@ -6,11 +6,11 @@
 #   property: `SimulationMoment`s read the `describe` statistics, `ImpulseMoment`s the IRFs and
 #   `ParameterMoment`s the model parameters.
 # - `extract_moment_values(source, moment)` is the single reading function: the value before the
-#   moment's transformation and the basis the transformation uses (`nothing`: its default). Every
-#   `getmoment` method, and so `compare_economies`, is built on it, so a new source needs only an
-#   `extract_moment_values` method for each leaf moment (`SimulationMoment`, `ImpulseMoment`,
-#   `ParameterMoment`); a `CalculatedMoment` reads its inputs from the same source and needs nothing
-#   more.
+#   moment's transformation, the basis the transformation uses (`nothing`: its default) and, for an
+#   impulse moment, the transformation's initial value. Every `getmoment` method, and so
+#   `compare_economies`, is built on it, so a new source needs only an `extract_moment_values`
+#   method for each leaf moment (`SimulationMoment`, `ImpulseMoment`, `ParameterMoment`); a
+#   `CalculatedMoment` reads its inputs from the same source and needs nothing more.
 # - Sources in this package: `SamplesTuple` (describe output) for simulation moments, `IRFResult` for
 #   impulse moments, `EconomyResult` (all three kinds) and `MomentRows` (all three kinds, the numbers
 #   of a saved run). A NamedTuple of sources, keyed by economy, is what the comparisons across
@@ -264,7 +264,7 @@ is a `KeyError` that names it.
     params::P = nothing
 end
 
-## Reading a moment: value and basis
+## Reading a moment: value, basis and initial value
 
 """
     extract_moment_values(source, moment) -> (value, basis)
@@ -295,13 +295,14 @@ function _irf_line(irf::IRFResult, stat::Symbol, shock::Symbol)
 end
 
 function extract_moment_values(irf::IRFResult, m::ImpulseMoment)
-    path(shock) = begin
+    path(shock, period = m.period) = begin
         line = _irf_line(irf, m.stat, shock)
         m.var ∈ propertynames(line) || throw(KeyError("Variable name $(m.var) not found in the IRF"))
-        1 <= m.period <= length(line) || throw(BoundsError(line, m.period))
-        getproperty(line, m.var)[m.period]
+        1 <= period <= length(line) || throw(BoundsError(line, period))
+        getproperty(line, m.var)[period]
     end
-    return path(m.shock), Transformations.requires_basis(transformation(m)) ? path(m.basis) : nothing
+    basis = Transformations.requires_basis(transformation(m)) ? path(m.basis) : nothing
+    return path(m.shock), basis, path(m.shock, 1)
 end
 
 function _parameter(params::MomentArray, name::Symbol)
@@ -331,6 +332,8 @@ extract_moment_values(source, m::CalculatedMoment) = (m.f(map(c -> getmoment(sou
 
 _transform(t, value, ::Nothing) = t(value)
 _transform(t, value, basis) = t(value; basis)
+_transform(t, value, ::Nothing, init) = t(value; init)
+_transform(t, value, basis, init) = t(value; basis, init)
 
 """
     getmoment(source, moment::AbstractMoment)
@@ -350,8 +353,30 @@ getmoment(source, m::AbstractMoment) = _transform(transformation(m), extract_mom
 
 ## Moments across economies
 
+# the name of the base economy, given by name or position; it must be one of the economies
+function _base_name(economies::NamedTuple, base::Symbol)
+    if !haskey(economies, base)
+        _unknown_base(economies, base)
+    end
+    return base
+end
+function _base_name(economies::NamedTuple, base::Integer)
+    if !(base in 1:length(economies))
+        _unknown_base(economies, base)
+    end
+    return keys(economies)[base]
+end
+@noinline function _unknown_base(economies, base)
+    names = isempty(economies) ? "there are none" : join(keys(economies), ", ")
+    throw(ArgumentError("base = $(repr(base)) is not one of the economies ($names)"))
+end
+
+@noinline function _base_without_moments(base)
+    throw(ArgumentError("the base economy $base has none of the moments"))
+end
+
 function getmoment(economies::NamedTuple, m::AbstractMoment, economy::Symbol, base::Union{Symbol, Integer} = 1)
-    base = base isa Integer ? keys(economies)[base] : base
+    base = _base_name(economies, base)
     economy ∈ keys(economies) || throw(KeyError("Economy name $economy not found in economies"))
     value = getmoment(economies[economy], m)
     if economy == base
@@ -368,13 +393,15 @@ end
 # where moments meet that layout: the OutputVault extension queries the rows the moments need and
 # collects each run's into a `MomentRows`, and `extract_moment_values` reads them back.
 
-# the rows a moment needs: one, or two for an impulse moment whose transformation needs the basis
+# the rows a moment needs, in the order they are read: its value; for an impulse moment also the
+# basis, if its transformation needs one, and the value in the starting period
 _moment_rows(m::SimulationMoment) = [(; shape = :stats, group = m.sample, variable = m.var, stat = m.stat, period = 0)]
 function _moment_rows(m::ImpulseMoment)
     rows = [(; shape = :irf, group = m.shock, variable = m.var, stat = m.stat, period = m.period)]
     if Transformations.requires_basis(transformation(m))
         push!(rows, (; shape = :irf, group = m.basis, variable = m.var, stat = m.stat, period = m.period))
     end
+    push!(rows, (; shape = :irf, group = m.shock, variable = m.var, stat = m.stat, period = 1))   # init
     return rows
 end
 _moment_rows(m::ParameterMoment) = [(; shape = :params, group = Symbol(""), variable = m.name, stat = :value, period = 0)]
@@ -393,14 +420,24 @@ struct MomentRows{K}
     values::Dict{K, Float64}
 end
 
-function extract_moment_values(d::MomentRows, m::Union{SimulationMoment, ImpulseMoment, ParameterMoment})
-    values = map(_moment_rows(m)) do r
+function extract_moment_values(d::MomentRows, m::Union{SimulationMoment, ParameterMoment})
+    return only(_row_values(d, m)), nothing
+end
+
+function extract_moment_values(d::MomentRows, m::ImpulseMoment)
+    values = _row_values(d, m)
+    basis = Transformations.requires_basis(transformation(m)) ? values[2] : nothing
+    return first(values), basis, last(values)
+end
+
+# the saved numbers of the moment's rows
+function _row_values(d::MomentRows, m::AbstractMoment)
+    return map(_moment_rows(m)) do r
         if !haskey(d.values, r)
             throw(KeyError("the saved run has no $(r.shape) number $(r.group), $(r.variable), $(r.stat), period $(r.period)"))
         end
         d.values[r]
     end
-    return first(values), length(values) == 2 ? values[2] : nothing
 end
 
 ## Parameters of an economy

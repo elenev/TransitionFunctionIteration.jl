@@ -13,6 +13,9 @@ struct MetaTestModel <: AbstractModel
     nt::NamedTuple
 end
 
+# a table format whose writer no package defines
+struct UnloadedFormat <: OutputVault.Formats.AbstractTableFormat end
+
 struct ParametersModel <: AbstractModel
     a::Float64
     n::Int
@@ -189,6 +192,32 @@ end
         end
     end
 
+    @testset "save_result checks that tables can be written before writing" begin
+        @test OVExt.can_write_tables(OutputVault.Formats.ParquetFormat())
+        @test !OVExt.can_write_tables(nothing) && !OVExt.can_write_tables(UnloadedFormat())
+        with_vault() do root
+            rf = RunHandle("checked"; branch = "main", experdef = "base")
+            save_result(rf, (; obj, stats = samples))
+            before = OutputVault.list_run(rf).items.path
+            with_config(Config(; output_root = root)) do
+                @test_throws ArgumentError save_result(rf, (; obj))
+            end
+            @test OutputVault.list_run(rf).items.path == before
+        end
+    end
+
+    @testset "either panel can be saved and loaded alone" begin
+        with_vault() do root
+            for (variant, part) in (("sim", (; simseries)), ("err", (; errs)))
+                rf = RunHandle(variant; branch = "main", experdef = "base")
+                save_result(rf, merge((; obj), part))
+                @test keys(load_result(rf, :simulation)) == keys(part)
+                @test keys(load_result(rf; model = ngm)) == (:obj, :params, keys(part)...)
+                @test only(load_result(rf, :simulation)).data == only(part).data
+            end
+        end
+    end
+
     @testset "IRFs saved with OutputVault 0.3" begin
         with_vault() do root
             rf = RunHandle("old"; branch = "main", experdef = "base")
@@ -225,6 +254,7 @@ end
                        std_C_all = SimulationMoment(:C; sample = :a_all, stat = :std),
                        C = :C,
                        resp = ImpulseMoment(:K, :pos, 3; transformation = TransitionFunctionIteration.Transformations.DiffLevel()),
+                       change = ImpulseMoment(:K, :pos, 3; transformation = TransitionFunctionIteration.Transformations.DiffInitLevel()),
                        sig = ParameterMoment(:σ),
                        ratio = @CalculatedMoment SimulationMoment(:K) / ParameterMoment(:σ))
             in_memory = (base = EconomyResult(; stats = samples, irf, params = collect_parameters(obj)),
@@ -248,11 +278,30 @@ end
             @test ismissing(expected(:p99, :base)) && ismissing(expected(:late, :hi))
             @test isequal(compare_economies(lacking, runs), expected)
 
-            # a run with none of the numbers is left out with a warning
-            save_result(RunHandle("bare"; branch = "main", experdef = "v1"), (; obj))
-            t = @test_logs (:warn, r"left out: bare") match_mode = :any compare_economies((; m = SimulationMoment(:K)), pattern)
+            # a run with none of the numbers is left out with a warning, unless it is the base
+            bare = RunHandle("bare"; branch = "main", experdef = "v1")
+            save_result(bare, (; obj))
+            m = (; m = SimulationMoment(:K; compare_transformation = TransitionFunctionIteration.Transformations.DiffLevel()))
+            t = @test_logs (:warn, r"left out: bare") match_mode = :any compare_economies(m, pattern; base = :base)
             @test col_names(t) == (:base, :hi)
-            @test_throws ArgumentError compare_economies((; m = SimulationMoment(:K)), (; bare = RunHandle("bare"; branch = "main", experdef = "v1")))
+            # a position refers to the runs as given (bare, base, hi), before any is left out
+            @test isequal(compare_economies(m, pattern; base = 3), compare_economies(m, pattern; base = :hi))
+            for base in (1, :bare)
+                @test_logs (:warn, r"left out: bare") match_mode = :any begin
+                    @test_throws ArgumentError compare_economies(m, pattern; base)
+                end
+            end
+            @test_throws ArgumentError compare_economies(m, pattern; base = :nope)
+            # a base whose numbers include none of the moments
+            late = (; late = ImpulseMoment(:K, :pos, 10_000))
+            @test_throws ArgumentError compare_economies(late, runs)
+            @test_throws ArgumentError compare_economies(m, (; bare, other = runs.base); parameters = (:σ,))
+            # named parameters with moments of one kind, or none
+            for one_kind in ((; K = SimulationMoment(:K)), (;))
+                @test isequal(compare_economies(one_kind, runs; parameters = (:σ,)),
+                              compare_economies(one_kind, in_memory; parameters = (:σ,)))
+            end
+            @test_throws ArgumentError compare_economies(m, (; bare))
             # variants that repeat across experdefs
             save_result(RunHandle("base"; branch = "main", experdef = "v2"), (; obj, stats = samples))
             err = try compare_economies((; m = SimulationMoment(:K)), RunPattern(; experdef = "*", variant = "base")); nothing catch e; e end

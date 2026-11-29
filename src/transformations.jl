@@ -1,4 +1,10 @@
 module Transformations
+
+public AbstractTransformation, requires_basis
+public Level, AnnLevel, AnnInvLevel, AnnQuadLevel, Pct, AnnPct, AnnInvPct, AnnQuadPct
+public DiffLevel, DiffAnnLevel, DiffAnnInvLevel, DiffAnnQuadLevel, DiffPct, DiffAnnPct, DiffAnnInvPct,
+    DiffAnnQuadPct, RatioPct, RatioAnnPct, DiffInitLevel, DiffInitPct
+
 ## Structs
 
 abstract type AbstractTransformation end

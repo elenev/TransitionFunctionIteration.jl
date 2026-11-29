@@ -219,7 +219,8 @@ function calc_result(state, obj)
     # Expand transitions and compute errors
     out_trans = expand_transitions(out.trans, obj.exogenv)
     #out_trans = obj.Tfct(state)
-    fx_nt = _fx_to_nt(out.fx)
+    simvars = merge(state, exog, out.simvars)
+    fx_nt = normalize_fx_errors(obj.model, _fx_to_nt(out.fx), simvars)   # default: unchanged
     transerr = map(-, out_trans, trans)   # NamedTuple of SVectors, one per exog state
 
     # Model-specific extra diagnostics (default: none, zero extra cost -- see augment_errors)
@@ -227,7 +228,7 @@ function calc_result(state, obj)
     fx_nt = merge(fx_nt, scalar_nt)
     transerr = merge(transerr, vector_nt)
 
-    return StructArray(trans), merge(state, exog, out.simvars), fx_nt, transerr
+    return StructArray(trans), simvars, fx_nt, transerr
 end
 
 """
@@ -379,7 +380,8 @@ end
 const default_percentiles = SVector(5, 25, 50, 75, 95);
 
 
-ac1(x) = cor(view(x, 2:length(x)), view(x, 1:length(x)-1))
+# first-order autocorrelation; NaN with fewer than two values
+ac1(x) = length(x) > 1 ? cor(view(x, 2:length(x)), view(x, 1:length(x)-1)) : NaN
 
 
 # A multivariate stat function (v, sim) -> scalar that accesses sim field S by name.
@@ -470,6 +472,9 @@ function _build_correlation_functions(correlation_vars)
 
     # (Auto)correlation function; col = getproperty(sim, s) resolved by MultivariateStatFun
     function _cor(v, col, n)
+        if length(v) <= n
+            return NaN
+        end
         n == 0 && return cor(v, col)
         return cor(view(v, n+1:length(v)), view(col, 1:length(col)-n))
     end
@@ -679,9 +684,12 @@ economy does).
 function compare_economies(moments::NamedTuple, economies::NamedTuple; base::Union{Integer, Symbol} = 1,
                            compare_transform::Bool = true, parameters = nothing)
     moments = _as_moments(moments)
-    base = base isa Integer ? keys(economies)[base] : base
+    base = _base_name(economies, base)
     table = MomentArray([_cell(economies, m, e, base, compare_transform) for m in values(moments), e in keys(economies)],
                         moments, economies; rowkey = :moment)
+    if !isempty(moments) && all(ismissing, view(table.data, :, col_index(table, base)))
+        _base_without_moments(base)
+    end
     if !isnothing(parameters)
         table = [_parameter_table(economies, parameters); table]
     end

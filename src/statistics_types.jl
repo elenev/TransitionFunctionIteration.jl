@@ -39,16 +39,6 @@ does not say otherwise).
 """
 const DEFAULT_ROWKEY = :__row
 
-"""
-    MomentArray(data, rows, cols; rowkey = :__row)
-
-A labeled matrix of simulation moments. `rows` and `cols` are tuples of unique
-symbols baked into the type, enabling compile-time lookup via `getmoment`.
-
-`rowkey` names the column of row names when the array is a table (Tables.jl), and is part of the
-type like the names: `describe` calls the rows `variable`, `calc_error_stats` `equation`,
-`compare_economies` `moment`. It must differ from the column names.
-"""
 # the checks of the labels against the data, shared by the constructors
 @inline function _check_labels(ROWS, COLS, ROWKEY, data)
     allunique(ROWS) || throw(ArgumentError("Row names must be unique: $ROWS"))
@@ -62,6 +52,16 @@ type like the names: `describe` calls the rows `variable`, `calc_error_stats` `e
     nothing
 end
 
+"""
+    MomentArray(data, rows, cols; rowkey = :__row)
+
+A labeled matrix of simulation moments. `rows` and `cols` are tuples of unique
+symbols baked into the type, enabling compile-time lookup via `getmoment`.
+
+`rowkey` names the column of row names when the array is a table (Tables.jl), and is part of the
+type like the names: `describe` calls the rows `variable`, `calc_error_stats` `equation`,
+`compare_economies` `moment`. It must differ from the column names.
+"""
 struct MomentArray{ROWS, COLS, T, M <: AbstractMatrix{T}, ROWKEY} <: AbstractMatrix{T}
     data::M
 

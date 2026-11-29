@@ -49,6 +49,15 @@ export solve_and_simulate, generate_template, update_model
 # Saved results (methods with OutputVault)
 export save_result, load_result
 
+# Public names that are not exported
+public bounds, vals_from_policy, initial_guess_from_stv, steadystate_system, normalize_next_period_values,
+    normalize_fx_errors, SolutionMethod
+public Bounded, Unbounded, LowerBounded, UpperBounded, IntervalBounded, PositiveBounded, NegativeBounded
+public crra, crra_strict, logutility, powerutility, powerutility_strict, ces, ces_prime, cobb_douglas,
+    cobb_douglas_prime, epstein_zin_ce, epstein_zin_jensen_correction
+public growth_rate, return_on_cum_price, return_on_ex_price, apply_function_to_variables
+public to_portable, from_portable, migrate_irf!
+
 include("abstract_types.jl")
 include("named_interpolations.jl")
 include("solution_types.jl")

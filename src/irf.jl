@@ -144,7 +144,7 @@ function simulate_irf_shock(obj::ModelSolution,
     sim, _ = simulate(obj, exog; endog_start=start_endog, report_bounds=false, context_periods=hold_periods)
 
     # Summarize
-    _f(fcn, var) = map(fcn, eachrow(var))
+    _f(fcn, var) = map(float ∘ fcn, eachrow(var))   # integer and Boolean statistics as floats
     _summarize_stat(fcn)= StructArray(map(s -> _f(fcn, s), components(sim.data)))
     lines = map(fcn -> _summarize_stat(fcn), stat_fcns)
 

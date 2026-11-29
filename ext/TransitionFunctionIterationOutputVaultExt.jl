@@ -58,7 +58,19 @@ read_group(g) = NamedTuple(Symbol(k) => (v = g[k]; v isa JLD2.Group ? read_group
 
 ## Saving and loading conveniences
 
+# Whether tables can be saved in `format`: a format must be set in the OutputVault configuration, and
+# its package loaded, since loading it is what defines `write_table` for that format.
+function can_write_tables(format)
+    return !isnothing(format) &&
+           hasmethod(OutputVault.Formats.write_table, Tuple{typeof(format), String, Any})
+end
+
 function TFI.save_result(rf::RunHandle, result; start = :ss, dirty_repo_check::Symbol = :warn)
+    # checked before anything in the run is replaced
+    if !can_write_tables(OutputVault.table_format(OutputVault.global_config()))
+        throw(ArgumentError("save_result writes tables: set `table_format` in Config and load " *
+                            "the package that format needs"))
+    end
     has(p) = hasproperty(result, p) && !isnothing(getproperty(result, p))
     if has(:obj)
         solution = has(:stv) ? (; result.obj, result.stv) : (; result.obj)
@@ -101,9 +113,13 @@ function load_solution(rf; model = nothing, native = false)
     return NamedTuple{parts}(map(p -> load_result_item(rf, "solution/$p", T(p); context = model), parts))
 end
 
+const PANELS = (simseries = SimulationPanel, errs = SimulationErrorPanel)
+
+# the panels the run holds
 function load_simulation(rf; kw...)
     data = load_result_item(rf, "simulation")
-    return (; simseries = SimulationPanel(data.simseries), errs = SimulationErrorPanel(data.errs))
+    held = filter(k -> haskey(data, k), keys(PANELS))
+    return NamedTuple{held}(map(k -> PANELS[k](data[k]), held))
 end
 
 function load_recursions(rf; kw...)
@@ -200,11 +216,16 @@ const SHAPES = (
 const RunsByName = NamedTuple{<:Any, <:Tuple{Vararg{RunHandle}}}
 
 function TFI.compare_economies(moments::NamedTuple, runs::Union{RunPattern, RunsByName}; start = :ss,
-                               parameters = nothing, kwargs...)
+                               parameters = nothing, base::Union{Integer, Symbol} = 1, kwargs...)
     moments = TFI._as_moments(moments)
     named = runs_by_name(runs)
+    base = TFI._base_name(named, base)   # a position refers to the runs as given
     table = query_moments(moments, collect(RunHandle, values(named)), Symbol(start), parameters)
-    return TFI.compare_economies(moments, moment_rows_by_run(table, named); parameters, kwargs...)
+    present = moment_rows_by_run(table, named)
+    if !haskey(present, base)
+        TFI._base_without_moments(base)
+    end
+    return TFI.compare_economies(moments, present; base, parameters, kwargs...)
 end
 
 runs_by_name(runs::NamedTuple) = runs
@@ -221,7 +242,7 @@ end
 # `parameters = :distinct` every saved parameter is read, since the names are not known beforehand;
 # named parameters are read like ParameterMoments.
 function query_moments(moments, runs, start, parameters)
-    wanted = collect(values(moments))
+    wanted = TFI.AbstractMoment[values(moments)...]
     if !isnothing(parameters) && parameters !== :distinct
         append!(wanted, [TFI.ParameterMoment(Symbol(p)) for p in parameters])
     end

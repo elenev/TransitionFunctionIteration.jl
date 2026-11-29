@@ -76,6 +76,37 @@ end
         @test_throws BoundsError getmoment(res, ImpulseMoment(:C, :hike, 9))
     end
 
+    @testset "DiffInit compares with the starting period" begin
+        res = result(1.0)                                   # C under hike: 1, 2, 3
+        level = ImpulseMoment(:C, :hike, 3; transformation = T.DiffInitLevel())
+        @test getmoment(res, level) == 2.0
+        @test getmoment(res, ImpulseMoment(:C, :hike, 3; transformation = T.DiffInitPct())) == 200.0
+        @test getmoment(res, ImpulseMoment(:C, :hike, 1; transformation = T.DiffInitLevel())) == 0.0
+        @test (@inferred getmoment(res, level)) == 2.0
+    end
+
+    @testset "base must be one of the economies" begin
+        economies = (a = result(1.0), b = result(2.0))
+        m = (; C = SimulationMoment(:C; compare_transformation = T.DiffLevel()))
+        for base in (:c, 0, 3), compare_transform in (true, false)
+            @test_throws ArgumentError compare_economies(m, economies; base, compare_transform)
+        end
+        @test_throws ArgumentError getmoment(economies, m.C, :a, :c)
+        @test compare_economies(m, economies; base = 2) == compare_economies(m, economies; base = :b)
+    end
+
+    @testset "a base with none of the moments is an error" begin
+        economies = (a = EconomyResult(; stats = stats(1.0)), b = result(2.0))     # a has no IRF
+        resp = (; r = ImpulseMoment(:C, :hike, 2))
+        for compare_transform in (true, false)
+            @test_throws ArgumentError compare_economies(resp, economies; compare_transform)
+        end
+        t = compare_economies(resp, economies; base = :b)
+        @test ismissing(t(:r, :a)) && t(:r, :b) == 4.0
+        partial = compare_economies(merge(resp, (; C = SimulationMoment(:C))), economies)
+        @test ismissing(partial(:r, :a)) && partial(:C, :a) == 1.0
+    end
+
     moments = (mean_C = SimulationMoment(:C),
                std_K = SimulationMoment(:K; stat = :std, compare_transformation = T.DiffLevel()),
                irf_C = ImpulseMoment(:C, :hike, 3; transformation = T.DiffLevel()))

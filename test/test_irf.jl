@@ -53,6 +53,15 @@ end
     @test TFI.shock_names(irf3) == TFI.shock_names(irf_ref)
 end
 
+@testset "simulate_irf — integer and Boolean statistics are floats" begin
+    irf = simulate_irf(obj, simseries; T = 4, N = 20,
+                       other_stats = (; highest = maximum, any_high = x -> any(>(2), x)))
+    sh = first(TFI.shock_names(irf))
+    @test eltype(irf.other_stats.highest[sh].exst) == Float64
+    @test eltype(irf.other_stats.any_high[sh].C) == Float64
+    @test eltype(Tables.columntable(irf).exst) == Float64
+end
+
 @testset "IRFResult constructor" begin
     sa = StructArray([(K=Float64(t), C=Float64(t)) for t in 1:5])
     lines = (shock1=(; mean=sa, std=sa), shock2=(; mean=sa, std=sa))
