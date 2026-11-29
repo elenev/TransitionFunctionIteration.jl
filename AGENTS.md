@@ -100,6 +100,9 @@ not by `status` alone.
 
 - Docstrings and `docs/src` follow every change in behavior. A session that changes code doesn't
   write them. It lists the behavior changes, and a separate session proposes the text for approval.
-- Write docstrings and docs for users, in terms of observable behavior.
+- Write docstrings and docs for the reader, not from what you know. The reader is an economist
+  trying to do something, and has not seen the code or the discussion. Each sentence should answer
+  a question they have at that point on the page, in the words you would use with a colleague. A
+  fact being true is not enough reason to include it.
 - Derivations are in Typst (`examples/intermedap.typ`); use Typst syntax there, not LaTeX.
 - Do not change the version in `Project.toml` unless asked.
