@@ -714,26 +714,91 @@ also `missing` if the base lacks it.
 
 [`stack_moments`](@ref) puts the table in long form.
 """
-function compare_economies(moments::NamedTuple, economies::NamedTuple; base::Union{Integer, Symbol} = 1,
-                           compare_transform::Bool = true, parameters = nothing)
+function compare_economies(moments::NamedTuple, group, more...; base::Union{Integer, Symbol} = 1,
+                           compare_transform::Bool = true, parameters = nothing, start = :ss)
     moments = _as_moments(moments)
-    base = _base_name(economies, base)
-    table = MomentArray([_cell(economies, m, e, base, compare_transform) for m in values(moments), e in keys(economies)],
-                        moments, economies; rowkey = :moment)
+    given = _columns((group, more...))
+    base = _comparison_base(given, base)
+    economies = _read_runs(_economies(given), moments, start, parameters)
+    columns = _columns_read(given, economies)
+    if !haskey(columns, base)
+        _base_without_moments(base)
+    end
+    table = MomentArray([_cell(columns, name, moments[name], c, base, compare_transform) for name in keys(moments), c in keys(columns)],
+                        moments, columns; rowkey = :moment)
     if !isempty(moments) && all(ismissing, view(table.data, :, col_index(table, base)))
         _base_without_moments(base)
     end
     if !isnothing(parameters)
-        table = [_parameter_table(economies, parameters); table]
+        table = [_parameter_table(columns, economies, parameters); table]
     end
     return table
 end
 
-# a cell: the moment in economy `e`, or `missing` if the economy lacks a number it needs (a
-# KeyError, or a BoundsError for a period outside an IRF)
-function _cell(economies, m, e, base, compare_transform)
+## The columns of a comparison: economies and data
+
+# the columns of all the groups, in order, each name once
+function _columns(groups)
+    named = map(_named_columns, groups)
+    names = collect(Symbol, Iterators.flatten(map(keys, named)))
+    if !allunique(names)
+        throw(ArgumentError("column names repeat across the groups: $(join(names, ", "))"))
+    end
+    return merge(named...)
+end
+
+# a group as a NamedTuple of columns; the OutputVault extension adds RunPatterns
+_named_columns(group::NamedTuple) = group
+_named_columns(group) =
+    throw(ArgumentError("columns are given in NamedTuples or RunPatterns, not as a $(nameof(typeof(group)))"))
+
+# data: values keyed by the moments' names, shown as given; as the base, others are compared with them
+const MomentData = NamedTuple{<:Any, <:Tuple{Vararg{Union{Real, Missing}}}}
+_is_data(column) = column isa MomentData
+_data_value(data, name::Symbol) = float(get(data, name, missing))
+
+# the columns that are not data
+function _economies(columns)
+    names = Tuple(k for k in keys(columns) if !_is_data(columns[k]))
+    return NamedTuple{names}(columns)
+end
+
+# the base's name: any column by its name; a position counts the economies as given
+function _comparison_base(columns, base)
+    if base isa Symbol && haskey(columns, base)
+        return base
+    end
+    return _base_name(_economies(columns), base)
+end
+
+# saved runs become economies once their numbers are read, which the OutputVault extension does
+_is_saved(economy) = false
+function _read_saved end
+function _read_runs(economies, moments, start, parameters)
+    if !any(_is_saved, values(economies))
+        return economies
+    end
+    return _read_saved(economies, moments, start, parameters)
+end
+
+# the columns with the economies as read; a saved run that was left out has no column
+function _columns_read(columns, economies)
+    names = Tuple(k for k in keys(columns) if _is_data(columns[k]) || haskey(economies, k))
+    return NamedTuple{names}(map(k -> get(economies, k, columns[k]), names))
+end
+
+# a cell: data as given; an economy's moment, compared with the base's, or `missing` if a number it
+# needs is lacking (a KeyError, or a BoundsError for a period outside an IRF)
+function _cell(columns, name, m, c, base, compare_transform)
+    if _is_data(columns[c])
+        return _data_value(columns[c], name)
+    end
     try
-        return compare_transform ? getmoment(economies, m, e, base) : getmoment(economies[e], m)
+        value = getmoment(columns[c], m)
+        if !compare_transform || c == base
+            return value
+        end
+        return _compared(m, value, () -> _base_value(columns[base], name, m))
     catch err
         if !(err isa KeyError || err isa BoundsError)
             rethrow()
@@ -742,17 +807,32 @@ function _cell(economies, m, e, base, compare_transform)
     end
 end
 
-# the parameters as rows, one column per economy, with the moments' row key
-function _parameter_table(economies, parameters)
+# the base's value of the moment called `name`: data state it, an economy gives it
+function _base_value(column, name, m)
+    if !_is_data(column)
+        return getmoment(column, m)
+    end
+    value = _data_value(column, name)
+    if ismissing(value)
+        throw(KeyError(name))
+    end
+    return value
+end
+
+# the parameters as rows, with the moments' row key; data columns hold none
+function _parameter_table(columns, economies, parameters)
     names = _parameter_list(economies, parameters)
-    data = [_parameter_value(e, p) for p in names, e in values(economies)]
-    return MomentArray(data, names, keys(economies); rowkey = :moment)
+    value(p, c) = haskey(economies, c) ? _parameter_value(economies[c], p) : missing
+    data = [value(p, c) for p in names, c in keys(columns)]
+    return MomentArray(data, names, keys(columns); rowkey = :moment)
 end
 
 function _parameter_list(economies, parameters)
     if parameters === :distinct
-        names = sort!(unique(Iterators.flatmap(_parameter_names, values(economies))))
-        return Tuple(p for p in names if !allequal(_parameter_value(e, p) for e in values(economies)))
+        # compared across the economies that have parameters
+        holders = filter(e -> !isempty(_parameter_names(e)), collect(Any, values(economies)))
+        names = sort!(unique(Iterators.flatmap(_parameter_names, holders)))
+        return Tuple(p for p in names if !allequal(_parameter_value(e, p) for e in holders))
     end
     if parameters isa Symbol
         throw(ArgumentError("parameters must be nothing, :distinct or a collection of parameter names, not :$parameters"))

@@ -130,6 +130,98 @@ end
         @test legacy(:C, :big) == 2.0
     end
 
+    @testset "data columns and groups" begin
+        benchmark, alt = result(1.0), result(2.0)
+        m = (mean_C = SimulationMoment(:C; transformation = T.Pct(), compare_transformation = T.DiffLevel()),
+             std_K = SimulationMoment(:K; stat = :std),
+             two_paths = ImpulseMoment(:C, :hike, 3; transformation = T.RatioPct(), compare_transformation = T.DiffLevel()),
+             total = CalculatedMoment(x -> x.c + x.k, (c = SimulationMoment(:C), k = SimulationMoment(:K))),
+             sig = ParameterMoment(:σ))
+        data = (mean_C = 2.5, two_paths = -1.2, total = 7, extra = 3.0)
+        t = compare_economies(m, (; data, benchmark, alt); parameters = (:σ,))
+        @test col_names(t) == (:data, :benchmark, :alt) && row_names(t) == (:σ, keys(m)...)
+        @test eltype(t.data) <: Union{Missing, Float64}
+        # data are shown as given, whatever the transformations; moments without a value are missing
+        @test t(:mean_C, :data) == 2.5 && t(:two_paths, :data) == -1.2 && t(:total, :data) === 7.0
+        @test all(ismissing, (t(:std_K, :data), t(:sig, :data), t(:σ, :data)))
+        # the default base is the first economy, here after the data
+        @test t(:mean_C, :benchmark) == 100.0 && t(:mean_C, :alt) == 100.0       # 200 - 100
+        @test t(:two_paths, :benchmark) ≈ 50.0 && t(:two_paths, :alt) ≈ 0.0
+        @test t(:std_K, :alt) == 8.0
+        own = compare_economies(m, (; data, benchmark, alt); compare_transform = false)
+        @test own(:mean_C, :alt) == 200.0 && own(:mean_C, :data) == 2.5
+        # a position counts the economies
+        @test isequal(compare_economies(m, (; data, benchmark, alt); base = 2),
+                      compare_economies(m, (; data, benchmark, alt); base = :alt))
+        @test_throws ArgumentError compare_economies(m, (; data, benchmark); base = 2)
+        @test_throws ArgumentError compare_economies(m, (; data))
+        # data matching no moment are not an error, nor is an explicit missing
+        for none in ((zzz = 1.0,), (mean_C = missing,))
+            @test all(ismissing, compare_economies(m, (; none, benchmark)).data[:, 1])
+        end
+        # groups: columns in the order given, any number of data columns, each name once
+        grouped = compare_economies(m, (; data), (; benchmark), (; later = data, alt))
+        @test col_names(grouped) == (:data, :benchmark, :later, :alt)
+        @test isequal(grouped, compare_economies(m, (; data, benchmark, later = data, alt)))
+        @test_throws ArgumentError compare_economies(m, (; benchmark), (; benchmark = alt))
+        @test_throws ArgumentError compare_economies(m, (; benchmark), 1)
+    end
+
+    @testset "data as the base" begin
+        benchmark, alt = result(1.0), result(2.0)
+        response(compare_transformation) = ImpulseMoment(:C, :hike, 3; compare_transformation)
+        m = (mean_C = SimulationMoment(:C; transformation = T.Pct(), compare_transformation = T.DiffLevel()),
+             two_paths = ImpulseMoment(:C, :hike, 3; transformation = T.RatioPct(), compare_transformation = T.DiffLevel()),
+             std_C = SimulationMoment(:C; stat = :std, compare_transformation = T.RatioPct()),
+             std_K = SimulationMoment(:K; stat = :std, compare_transformation = T.DiffLevel()),
+             mean_K = SimulationMoment(:K),
+             twice = response(CustomNoBasisTransformation()), gap = response(CustomBasisTransformation()))
+        data = (mean_C = 90.0, two_paths = -1.2, std_C = 2.5, gap = 1.0)
+        columns = (; data, other = (mean_C = 5.0,), benchmark, alt)
+        t = compare_economies(m, columns; base = :data)
+        # data are shown as given; the economies are compared with the base's values as given
+        @test t(:mean_C, :data) == 90.0 && t(:mean_C, :other) == 5.0
+        @test t(:mean_C, :benchmark) == 10.0 && t(:mean_C, :alt) == 110.0
+        @test t(:two_paths, :benchmark) ≈ 51.2 && t(:std_C, :benchmark) ≈ -20.0 && t(:std_C, :alt) ≈ 60.0
+        @test t(:gap, :alt) == 5.0                                      # response 6 minus 1
+        # a moment the data lack is missing only where the comparison uses the base
+        @test ismissing(t(:std_K, :benchmark)) && ismissing(t(:std_K, :data))
+        @test t(:mean_K, :benchmark) == 3.0 && t(:twice, :alt) == 12.0
+        own = compare_economies(m, columns; compare_transform = false)
+        @test isequal(compare_economies(m, columns; base = :data, compare_transform = false), own)
+        # only a name selects data: the default and positions refer to the economies
+        for opts in ((;), (; base = 1))
+            @test isequal(compare_economies(m, columns; opts...), compare_economies(m, columns; base = :benchmark))
+        end
+        @test col_names(compare_economies(m, (; data); base = :data)) == (:data,)
+        @test_throws ArgumentError compare_economies(m, (; none = (zzz = 1.0,), benchmark); base = :none)
+        @test_throws ArgumentError compare_economies(m, columns; base = :nope)
+    end
+
+    @testset "the base is read only by a comparison that uses it" begin
+        lacking, alt = EconomyResult(; stats = stats(1.0)), result(2.0)        # no IRF
+        response(compare_transformation) = ImpulseMoment(:C, :hike, 3; compare_transformation)
+        m = (mean_C = SimulationMoment(:C), own = response(T.Level()), diff = response(T.DiffLevel()),
+             twice = response(CustomNoBasisTransformation()), gap = response(CustomBasisTransformation()))
+        t = compare_economies(m, (; lacking, alt))
+        @test all(ismissing, t.data[2:end, 1])
+        @test t(:own, :alt) == 6.0 && t(:twice, :alt) == 12.0
+        @test ismissing(t(:diff, :alt)) && ismissing(t(:gap, :alt))
+        @test getmoment((; lacking, alt), m.own, :alt) == 6.0
+        @test_throws KeyError getmoment((; lacking, alt), m.diff, :alt)
+    end
+
+    @testset "distinct parameters, across the economies that have them" begin
+        m = (; mean_C = SimulationMoment(:C))
+        data, plain = (mean_C = 1.0,), stats(1.0)            # neither has parameters
+        t = compare_economies(m, (; data, a = result(1.0), b = result(2.0), plain); parameters = :distinct)
+        @test row_names(t) == (:β, :σ, :mean_C)
+        @test ismissing(t(:σ, :data)) && ismissing(t(:σ, :plain)) && t(:σ, :b) == 4.0
+        for few in ((; data, a = result(1.0), twin = result(1.0), plain), (; data, plain))
+            @test row_names(compare_economies(m, few; parameters = :distinct)) == (:mean_C,)
+        end
+    end
+
     @testset "CalculatedMoment" begin
         allocs(f, args...) = (f(args...); @allocated f(args...))
         res1 = result(1.0)

@@ -149,13 +149,10 @@ function TFI.load_result(rf::RunHandle, item::Symbol; model = nothing, native::B
     return LOADERS[item](rf; model, native)
 end
 
-function TFI.load_result(rf::RunHandle; model = nothing, native::Bool = false)
-    held = Set(first(split(p, '/')) for p in OutputVault.list_run(rf).items.path)
+# several items in one NamedTuple; the parts of the solution and of the simulation become its fields
+function TFI.load_result(rf::RunHandle, items::Tuple{Vararg{Symbol}}; model = nothing, native::Bool = false)
     out = Pair{Symbol, Any}[]
-    for item in keys(LOADERS)
-        if !(string(item) in held)
-            continue
-        end
+    for item in items
         value = TFI.load_result(rf, item; model, native)
         if item in (:solution, :simulation)
             append!(out, pairs(value))
@@ -164,6 +161,12 @@ function TFI.load_result(rf::RunHandle; model = nothing, native::Bool = false)
         end
     end
     return NamedTuple(out)
+end
+
+function TFI.load_result(rf::RunHandle; model = nothing, native::Bool = false)
+    held = Set(first(split(p, '/')) for p in OutputVault.list_run(rf).items.path)
+    items = filter(item -> string(item) in held, keys(LOADERS))
+    return TFI.load_result(rf, items; model, native)
 end
 
 # runs saved with OutputVault 0.3 hold one IRF from the steady state as irf/irf and irf/irf_paths
@@ -203,9 +206,9 @@ end
 
 ## Moments from saved runs
 #
-# compare_economies over saved runs queries the numbers the moments need (TFI._moment_rows), one
-# query per table, collects each run's numbers into a TFI.MomentRows and calls the compare_economies
-# of results in memory, which reads them back with TFI.extract_moment_values.
+# For the saved runs in a comparison, compare_economies calls TFI._read_saved: it queries the
+# numbers the moments need (TFI._moment_rows), one query per table, and collects each run's numbers
+# into a TFI.MomentRows, which is read back with TFI.extract_moment_values like results in memory.
 
 # TFI's tables, and where the fields of a row are in each table's query output: a column, or
 # `nothing` for a fixed value (group Symbol(""), period 0)
@@ -217,49 +220,24 @@ const SHAPES = (
     params = (query = QueryShape("params/params"; keys = (:parameter,), column = :stat),
               group = nothing, variable = :parameter, stat = :stat, period = nothing))
 
-const RunsByName = NamedTuple{<:Any, <:Tuple{Vararg{RunHandle}}}
+TFI._named_columns(pattern::RunPattern) = runs_by_name(pattern)
+TFI._is_saved(::RunHandle) = true
 
-"""
-    compare_economies(moments, runs; start = :ss, base = 1, compare_transform = true,
-                      parameters = nothing) -> MomentArray
-
-Compare moments across saved runs. The table has one row for each moment and one column for each
-run. Only the numbers that the moments need are read, so no model is required.
-
-Requires `using OutputVault, Parquet2`.
-
-- `moments`: a NamedTuple of [`AbstractMoment`](@ref TransitionFunctionIteration.AbstractMoment)s. A variable name such as `:C` stands for
-  `SimulationMoment(:C)`.
-- `runs`: a `RunPattern`, or a NamedTuple of `RunHandle`s. With a `RunPattern`, each column is named
-  after the run's variant, so the variants must differ.
-- `start`: the label of the saved impulse responses.
-- `base`: the run that the others are compared with, given by name or position. It must be one of
-  the `runs` and have at least one of the moments. Otherwise an `ArgumentError` is thrown.
-- `compare_transform`: if `true`, each run other than the base shows the moment's
-  `compare_transformation` of its value, with the base's value as the basis. If `false`, each run
-  shows its own value.
-- `parameters`: model parameters to show above the moments. Use `:distinct` for those that differ
-  across runs, or list their names. By default, none are shown.
-
-A cell is `missing` if the run lacks what the moment needs. In a comparison with the base, it is also
-`missing` if the base lacks it. A run with none of the moments is left out with a warning.
-"""
-function TFI.compare_economies(moments::NamedTuple, runs::Union{RunPattern, RunsByName}; start = :ss,
-                               parameters = nothing, base::Union{Integer, Symbol} = 1, kwargs...)
-    moments = TFI._as_moments(moments)
-    named = runs_by_name(runs)
-    base = TFI._base_name(named, base)   # a position refers to the runs as given
-    table = query_moments(moments, collect(RunHandle, values(named)), Symbol(start), parameters)
-    present = moment_rows_by_run(table, named)
-    if !haskey(present, base)
-        TFI._base_without_moments(base)
-    end
-    return TFI.compare_economies(moments, present; base, parameters, kwargs...)
+# the economies with each saved run replaced by its numbers; a run with none of them is left out
+function TFI._read_saved(economies::NamedTuple, moments, start, parameters)
+    saved = Tuple(k for k in keys(economies) if TFI._is_saved(economies[k]))
+    runs = NamedTuple{saved}(economies)
+    table = query_moments(moments, collect(RunHandle, values(runs)), Symbol(start), parameters)
+    read = moment_rows_by_run(table, runs)
+    kept = Tuple(k for k in keys(economies) if !(k in saved) || haskey(read, k))
+    return NamedTuple{kept}(map(k -> get(read, k, economies[k]), kept))
 end
 
-runs_by_name(runs::NamedTuple) = runs
 function runs_by_name(pattern::RunPattern)
     found = find_runs(pattern)
+    if isempty(found)
+        @warn "No runs match $pattern"
+    end
     variants = [rf.variant for rf in found]
     if !allunique(variants)
         throw(ArgumentError("variants repeat across the runs ($(join(variants, ", "))); select runs with a narrower pattern"))
@@ -308,9 +286,6 @@ function moment_rows_by_run(table, runs::NamedTuple)
     held = isnothing(table) ? Set() : Set(table.run)
     present = Tuple(k for k in keys(runs) if id(runs[k]) in held)
     absent = setdiff(keys(runs), present)
-    if isempty(present)
-        throw(ArgumentError("none of the runs $(join(keys(runs), ", ")) holds the numbers the moments need"))
-    end
     if !isempty(absent)
         @warn "Runs without the numbers the moments need are left out: $(join(absent, ", "))"
     end

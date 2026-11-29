@@ -159,6 +159,16 @@ end
             @test rec.welfare(pts) == obj.Vfct(pts)
 
             all_ = load_result(rf; model = ngm)
+            # several items at once: one NamedTuple, with the solution's and simulation's parts in it
+            some = load_result(rf, (:simulation, :stats))
+            @test keys(some) == (:simseries, :errs, :stats)
+            @test some.simseries.data == simseries.data && some.stats == all_.stats
+            @test keys(load_result(rf, (:irf, :solution); model = ngm)) == (:irf, :obj, :stv)
+            @test keys(load_result(rf, (:stats,))) == (:stats,)
+            @test keys(load_result(rf, (:stats, :stats))) == (:stats,)
+            @test load_result(rf, ()) == (;)
+            @test_throws ArgumentError load_result(rf, (:stats, :other))
+            @test_throws ArgumentError load_result(rf, (:solution, :stats))      # no model
             @test keys(all_) == (:obj, :stv, :params, :simseries, :errs, :errstats, :stats, :irf, :recursions)
             @test all_.errstats == errstats
 
@@ -182,6 +192,7 @@ end
             rf = RunHandle("part"; branch = "main", experdef = "base")
             save_result(rf, (; obj, stats = samples))
             @test keys(load_result(rf; model = ngm)) == (:obj, :params, :stats)
+            @test_throws ArgumentError load_result(rf, (:stats, :irf))            # a named item it lacks
             # without obj the run must exist
             @test_throws ArgumentError save_result(RunHandle("none"; branch = "main", experdef = "base"), (; stats = samples))
             # the old run cannot be renamed (a read-only branch folder): the new solution stays in
@@ -315,6 +326,60 @@ end
             save_result(RunHandle("base"; branch = "main", experdef = "v2"), (; obj, stats = samples))
             err = try compare_economies((; m = SimulationMoment(:K)), RunPattern(; experdef = "*", variant = "base")); nothing catch e; e end
             @test err isa ArgumentError && occursin("narrower pattern", err.msg)
+
+            @testset "saved runs with results in memory and data" begin
+                nopar = (mean_K = SimulationMoment(:K),
+                         K_pct = SimulationMoment(:K; transformation = TransitionFunctionIteration.Transformations.Pct(),
+                                                  compare_transformation = TransitionFunctionIteration.Transformations.DiffLevel()),
+                         resp = moments.resp)
+                k = (; nopar..., sig = moments.sig, ratio = moments.ratio)
+                data = (mean_K = 30.0, resp = -1.2, ratio = 15)
+                a, b = in_memory.base, in_memory.hi
+                # the same table however the economies are held and grouped
+                for opts in ((;), (; base = :b), (; base = 2), (; base = :data), (; compare_transform = false),
+                             (; parameters = :distinct), (; parameters = (:σ, :β)))
+                    expected = compare_economies(k, (; data, a, b); opts...)
+                    for groups in (((; data, a = runs.base, b),), ((; data, a = runs.base, b = runs.hi),),
+                                   ((; data), (; a = runs.base), (; b)), ((; data, a), (; b = runs.hi)))
+                        @test isequal(compare_economies(k, groups...; opts...), expected)
+                    end
+                end
+                # a pattern beside other groups, before and after them
+                for opts in ((; base = :base), (; base = :hi), (; base = :data))
+                    before = @test_logs (:warn, r"left out: bare") match_mode = :any compare_economies(
+                        nopar, (; data), pattern; opts...)
+                    @test col_names(before) == (:data, :base, :hi)
+                    @test isequal(before, compare_economies(nopar, (; data), in_memory; opts...))
+                    after = @test_logs (:warn, r"left out: bare") match_mode = :any compare_economies(
+                        nopar, pattern, (; data); opts...)
+                    @test col_names(after) == (:base, :hi, :data)
+                    @test isequal(after, compare_economies(nopar, in_memory, (; data); opts...))
+                end
+                # the default base is the first economy, here the run without the moments
+                @test_logs (:warn, r"left out: bare") match_mode = :any begin
+                    @test_throws ArgumentError compare_economies(nopar, (; data), pattern)
+                end
+                # a run that holds parameters stays when they are asked for
+                kept = compare_economies(nopar, (; data), pattern; base = :base, parameters = :distinct)
+                @test col_names(kept) == (:data, :bare, :base, :hi) && ismissing(kept(:mean_K, :bare))
+                @test_throws ArgumentError compare_economies(nopar, pattern, (; base = data))
+                @test_throws ArgumentError compare_economies(k, (; a), runs.base)
+                # saved runs without the numbers are left out beside other columns
+                only_K = (; K = SimulationMoment(:K))
+                left = @test_logs (:warn, r"left out: bare") match_mode = :any compare_economies(
+                    only_K, (; data = (K = 1.0,), a, bare))
+                @test col_names(left) == (:data, :a)
+                # a pattern that matches no runs warns and adds no columns; alone it is also an error
+                nothing_ = RunPattern(; experdef = "no_such")
+                t = @test_logs (:warn, r"No runs match") match_mode = :any compare_economies(nopar, (; a), nothing_)
+                @test col_names(t) == (:a,)
+                @test_logs (:warn, r"No runs match") match_mode = :any begin
+                    @test_throws ArgumentError compare_economies(nopar, nothing_)
+                end
+                # `start` picks saved responses only
+                other = compare_economies(nopar, (; a = runs.base, b); start = :nostart)
+                @test ismissing(other(:resp, :a)) && !ismissing(other(:resp, :b))
+            end
 
             p = query_results(collect(values(runs)), OVExt.SHAPES.params.query; parameter = :σ)
             @test p.value == [ngm.σ, hi.σ]

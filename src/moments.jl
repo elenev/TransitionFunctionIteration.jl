@@ -390,7 +390,16 @@ function getmoment(economies::NamedTuple, m::AbstractMoment, economy::Symbol, ba
     if economy == base
         return value
     end
-    return compare_transformation(m)(value; basis = getmoment(economies[base], m))
+    return _compared(m, value, () -> getmoment(economies[base], m))
+end
+
+# `value` compared with the base's, which is read only for a comparison that uses it
+function _compared(m::AbstractMoment, value, base_value)
+    compare = compare_transformation(m)
+    if !Transformations.requires_basis(compare)
+        return compare(value)
+    end
+    return compare(value; basis = base_value())
 end
 
 ## The numbers of a saved run
