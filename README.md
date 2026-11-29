@@ -144,3 +144,8 @@ JULIA_NUM_THREADS=2 julia --project -e 'using Pkg; Pkg.test()'
 julia --project=docs -e 'using Pkg; Pkg.instantiate()'
 julia --project=docs docs/make.jl
 ```
+
+## AI use
+
+Parts of the code and most of the tests and documentation were written with Claude Code.
+Everything was reviewed by the author.
