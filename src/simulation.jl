@@ -691,28 +691,45 @@ end
 ## Moment comparison across economies
 
 """
-    compare_economies(moments, economies; base = 1, compare_transform = true,
-                      parameters = nothing) -> MomentArray
+    compare_economies(moments, group, more...; base = 1, compare_transform = true,
+                      parameters = nothing, start = :ss) -> MomentArray
 
-Compare moments across economies. The table has one row for each moment and one column for each
-economy.
+Compare moments across model economies and data. `group` and the optional `more` are the sets of
+columns to show, such as your data and your model economies. Each set is a NamedTuple or a
+`RunPattern`. A `RunPattern` selects saved runs (see [Comparing saved runs](@ref)). The table has one
+row for each moment.
 
-- `moments`: a NamedTuple of [`AbstractMoment`](@ref)s. A variable name such as `:C` stands for
+- `moments`: a NamedTuple of [`AbstractMoment`](@ref)s. A variable name such as `:C` is treated as
   `SimulationMoment(:C)`.
-- `economies`: a NamedTuple of [`EconomyResult`](@ref)s. For simulation moments,
-  `describe(...).moments` also works.
-- `base`: the economy that the others are compared with, given by name or position. It must be one
-  of the `economies` and have at least one of the moments. Otherwise an `ArgumentError` is thrown.
+- `group`, `more...`: columns appear in the order given. Their names must differ. An entry of a
+  NamedTuple can be:
+  - an [`EconomyResult`](@ref), or `describe(...).moments` for simulation moments;
+  - a saved run (see [Comparing saved runs](@ref));
+  - data: a NamedTuple of numbers or `missing`, named like the moments, such as `(mean_C = 2.5,)`.
+- `base`: the column that the economies are compared with. Give a column name, or a position counting
+  only the economies. The default is the first economy.
 - `compare_transform`: if `true`, each economy other than the base shows the moment's
   `compare_transformation` of its value, with the base's value as the basis. If `false`, each economy
   shows its own value.
 - `parameters`: model parameters to show above the moments. Use `:distinct` for those that differ
   across economies, or list their names. By default, none are shown.
+- `start`: the label of the impulse responses to read from saved runs (see
+  [Comparing saved runs](@ref)).
 
-A cell is `missing` if the economy lacks what the moment needs. In a comparison with the base, it is
-also `missing` if the base lacks it.
+Data appear as you typed them. A moment with no data value shows as `missing`. Data entries that
+match no moment are ignored.
+
+A cell is `missing` if the economy does not have a number that the moment needs. With a comparison
+such as `DiffLevel`, it is also `missing` if the base does not have it.
 
 [`stack_moments`](@ref) puts the table in long form.
+
+# Examples
+
+```julia
+data = (mean_C = 2.5,)
+compare_economies((; mean_C = :C), (; data), (; baseline, high_vol))
+```
 """
 function compare_economies(moments::NamedTuple, group, more...; base::Union{Integer, Symbol} = 1,
                            compare_transform::Bool = true, parameters = nothing, start = :ss)

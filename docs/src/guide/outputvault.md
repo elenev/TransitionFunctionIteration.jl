@@ -30,8 +30,7 @@ set_config!(Config(output_root = "results",
   to Julia's working directory, so use an absolute path if you work from different folders. If the
   folder is inside your git repository, add it to `.gitignore`; otherwise the saved files count as
   uncommitted changes.
-- `table_format` is required. If it is not set, or Parquet2 is not loaded, [`save_result`](@ref)
-  raises an error before it writes anything.
+- `table_format` is required. Set it and load Parquet2 before you call [`save_result`](@ref).
 
 The examples on this page continue with the model `ngm` from the [Quick Start](@ref) and save to a
 temporary folder.
@@ -71,7 +70,7 @@ save_result(rf, result; start = :ergodic)
 nothing # hide
 ```
 
-`list_run` shows what the run holds:
+`list_run` lists what was saved in the run:
 
 ```@example vault
 list_run(rf)
@@ -104,7 +103,8 @@ does not record the solver's status. Check `result.errstats` before you rely on 
 | `irf` | an [`IRFResult`](@ref), or a `NamedTuple` of them | `irf/<start>/`, or `irf/<name>/` for each name in the `NamedTuple` |
 | `recursions` | a `NamedTuple` of interpolants, see below | `recursions/` |
 
-Other properties are ignored without a message, and a plain tuple saves nothing.
+`save_result` ignores properties with other names and gives no warning. It saves nothing from a
+plain tuple.
 
 If you computed the results step by step, collect them under these names:
 
@@ -190,7 +190,16 @@ To load one part, name it:
 | `load_result(rf, :irf)` | `IRFResult`s by `start` label | no |
 | `load_result(rf, :recursions)` | interpolants by name | no |
 
-Asking for a part that the run does not hold is an error.
+To load several parts at once, give their names in a tuple:
+
+```@example vault
+(; simseries, irf) = load_result(rf, (:simulation, :irf))
+keys(irf)
+```
+
+You get one `NamedTuple` with the parts in the order you name them. As with `load_result(rf)`, the
+solution and the simulation appear as `obj`, `stv`, `simseries` and `errs`. You need `model` only if
+you name `:solution`.
 
 ### The `model` argument
 
@@ -247,9 +256,9 @@ save_result(rf_hi, hi; start = :ergodic)
 nothing # hide
 ```
 
-[`compare_economies`](@ref) accepts saved runs as economies and reads only the numbers it needs,
-without loading the solutions or requiring the model. The moments and keywords are those of
-[Moments and Comparing Economies](@ref):
+[`compare_economies`](@ref) also compares saved runs. It reads the numbers it needs from disk. You do
+not have to load the solutions or your model code. The moments and keywords are those of
+[Moments and Comparing Economies](@ref). This example compares every run of the experiment:
 
 ```@example vault
 using TransitionFunctionIteration.Transformations: RatioPct
@@ -262,37 +271,46 @@ compare_economies(moments, RunPattern(branch = "main", experdef = "v1");
                   base = :base, start = :ergodic, parameters = :distinct)
 ```
 
-Choose the runs in one of two ways:
+Each argument after `moments` is a `NamedTuple` or a `RunPattern`. Their columns appear in the order
+given.
 
-- A `RunPattern` selects runs with `*` and `?` wildcards in `branch`, `experdef` and `variant`, and
-  names each economy by its variant. `*` does not cross a `/` in a branch name; use `**` for that,
-  as in `RunPattern(branch = "**")`. The columns are ordered by branch, experiment and variant, so
-  set `base` if the first is not your baseline. Selected runs must have different variant names.
-- A `NamedTuple` of handles, `(; baseline = rf, volatile = rf_hi)`, sets the names and the order.
+- A `NamedTuple` sets the column names. Its entries can be `RunHandle`s,
+  [`EconomyResult`](@ref)s or [data](@ref "Data beside the model").
+- A `RunPattern` selects runs. Use the wildcards `*` and `?` in `branch`, `experdef` and `variant`.
+  `*` does not cross a `/` in a branch name; use `**` for that, as in `RunPattern(branch = "**")`.
+  Each column is named after the run's variant. Selected runs must therefore have different variants.
+  They are sorted by branch, experiment and variant.
 
 `find_runs(pattern)` lists the runs that a pattern selects.
 
-`start` selects the saved IRF by its label (`:ss` by default). The table reports what each run holds:
+This table shows data and a benchmark run, followed by the runs that match a pattern:
 
-- A number that a run lacks gives a `missing` cell. A misspelled variable, sample or shock, or the
-  wrong `start`, shows up this way.
-- A run with none of the moments is left out with a warning. The base economy must have at least
-  one of them, or [`compare_economies`](@ref) raises an error. It is the first run unless you set
-  `base`.
+```@example vault
+data = (mean_K = 3.4, resp_C = 2.0)
+compare_economies(moments, (; data, benchmark = rf),
+                  RunPattern(branch = "main", experdef = "v1", variant = "high*");
+                  start = :ergodic, parameters = :distinct)
+```
 
-To compare saved runs with results that you have not saved, load the former into
-[`EconomyResult`](@ref)s:
+You can add results that you have not saved:
 
 ```@example vault
 other = solve_and_simulate(update_model(ngm; ρ = 0.8); execute_kwargs = (; logging = COMPLETE))
+low_persistence = EconomyResult(; stats = other.stats, irf = other.irf,
+                                  params = collect_parameters(other.obj))
 
-economies = (
-    base = EconomyResult(; stats = loaded.stats, irf = loaded.irf.ergodic, params = loaded.params),
-    low_persistence = EconomyResult(; stats = other.stats, irf = other.irf,
-                                      params = collect_parameters(other.obj)),
-)
-compare_economies(moments, economies; parameters = :distinct)
+compare_economies(moments, (; data, benchmark = rf, low_persistence);
+                  start = :ergodic, parameters = :distinct)
 ```
+
+`low_persistence` is not saved, so `start` does not apply to it. Its impulse responses start at the
+simulated mean, like those saved here as `:ergodic`.
+
+A cell shows `missing` if the run does not have that number. If a run has none of the requested
+numbers, it gets no column and you see a warning.
+
+By default, the base is the first column that is not data. Set `base` if that column is not your
+benchmark. Check this when a `RunPattern` comes first, because a pattern sorts its runs.
 
 ## Reading the files outside Julia
 

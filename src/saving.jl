@@ -36,10 +36,14 @@ function save_result end
 
 """
     load_result(rf, item::Symbol; model = nothing, native = false)
+    load_result(rf, items::Tuple; model = nothing, native = false) -> NamedTuple
     load_result(rf; model = nothing, native = false) -> NamedTuple
 
-Load results from the OutputVault run `rf`. Pass an `item` to load that part. Leave it out to load
-everything in the run.
+Load results from the OutputVault run `rf`:
+
+- `load_result(rf, item)` loads one part, such as `:stats`.
+- `load_result(rf, items)` loads the parts named in the tuple `items`, such as `(:simulation, :irf)`.
+- `load_result(rf)` loads every part in the run.
 
 Requires `using OutputVault, Parquet2`.
 
@@ -52,8 +56,9 @@ The parts are:
 - `:irf`: a NamedTuple of `IRFResult`s, one for each `start` label
 - `:recursions`: a NamedTuple of `Interpolant`s
 
-Without `item`, the result is one NamedTuple. It holds `obj`, `stv`, `simseries` and `errs`
-directly, next to the other parts.
+`load_result(rf, items)` and `load_result(rf)` return one NamedTuple. It holds `obj`, `stv`,
+`simseries` and `errs` directly, next to the other parts. With `items`, the parts come in the order
+you name them.
 
 Loading a solution needs `model`:
 

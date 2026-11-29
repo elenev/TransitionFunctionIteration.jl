@@ -43,7 +43,7 @@ function define_endog_grids(mdl::MyModel, stv::AbstractSteadyState)
 end
 ```
 
-The first grid axis is always `:exst`, the integer exogenous state index. Do not include it in
+The first grid axis is `:exst`, the integer exogenous state index. Do not include it in
 `define_endog_grids`. Endogenous grids may be unevenly spaced; interpolation is linear with flat
 extrapolation. An out-of-range exogenous index throws an error. Check simulated bounds and errors
 before relying on results outside the endogenous grid.

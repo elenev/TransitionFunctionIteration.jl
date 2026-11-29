@@ -1,8 +1,8 @@
 # Moments and Comparing Economies
 
-Use `compare_economies` to report means, volatilities, impulse responses and parameters side by
-side. Each row specifies a number to read from the economies' results and how to compare it with
-a baseline.
+Use `compare_economies` to put moments side by side: data next to a model, or one version of a model
+next to another. Each row of the table is a moment, a number to read from each economy's results.
+Each column is a model economy or a set of data values.
 
 The example compares two versions of the neoclassical growth model with different productivity
 volatility. Start with `ngm`, `obj`, `stv` and `simseries` from the [Quick Start](@ref), or obtain
@@ -80,6 +80,24 @@ table are the moments and its columns the economies:
 A bare variable name in place of a moment means `SimulationMoment(name)`, so `(C = :C, K = :K)` is a
 valid collection of moments.
 
+## Data beside the model
+
+To put data moments beside the model's, write them as a `NamedTuple` of numbers. Name each number
+after its moment. Then pass the data before the economies, as a column called `data`:
+
+```@example mom
+data = (mean_C = 1.2, std_C = 0.035)
+compare_economies(moments, (; data), economies; compare_transform = false)
+```
+
+`(; data)` is short for `(data = data,)`. You can pass several `NamedTuple`s of columns after
+`moments`. Columns appear in the order given. Their names must differ.
+
+- Use the moment's name (`mean_C`), not the variable's (`C`). A moment you leave out shows as
+  `missing`. Extra names are ignored.
+- Data are not transformed. Type each number in the units of the table. The example sets
+  `compare_transform = false` so that the model columns show the moments themselves.
+
 ## Kinds of moments
 
 - [`SimulationMoment`](@ref)`(var; sample = :uncond, stat = :mean)` is a statistic of a simulated
@@ -142,9 +160,8 @@ A moment can first transform a value within an economy and then compare it with 
   its reported value with the base economy's reported value as the basis. With the default
   `Level()`, every economy shows its reported value.
 
-The base economy is the first by default. It must have at least one of the moments, or
-`compare_economies` raises an error. To choose another, set `base` to its name or its position in
-`economies`:
+The base is the first model economy by default. To choose another, set `base` to a column name, or
+to a position counting only the model economies:
 
 ```@example mom
 compare_economies(moments, economies; base = :high_vol)
@@ -244,5 +261,5 @@ end
 
 An out-of-range IRF period raises `BoundsError`. Requesting a part an `EconomyResult` lacks raises
 `KeyError`; an unsupported source raises `ArgumentError`. In a comparison table, a missing input
-or out-of-range period gives a `missing` cell so other economies can still be reported. If a whole
-row is `missing`, check the spelling of its variable, sample, statistic or shock.
+or out-of-range period gives a `missing` cell so other economies can still be reported. With a
+comparison such as `DiffLevel`, a cell is also `missing` if the base does not have the number.

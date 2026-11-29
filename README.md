@@ -119,9 +119,9 @@ set_config!(Config(output_root = "results",
 ```
 
 To save results, work in a git repository. OutputVault files each run under your branch and records
-the commit. Nothing else in the package needs git.
+the commit. Only saving needs git.
 
-For a solved model `mdl`:
+For a model `mdl`:
 
 ```julia
 rf = RunHandle("base"; experdef = "v1")       # a run folder under results/<git branch>/
@@ -131,7 +131,8 @@ loaded = load_result(rf; model = mdl)
 ```
 
 The [saving and loading guide](https://www.vadimelenev.com/TransitionFunctionIteration.jl/stable/guide/outputvault/)
-covers what is saved, adding results to a run and comparing runs.
+covers what is saved, adding results to a run, loading all or part of it, and comparing saved runs
+with data and other results.
 
 ## Development
 

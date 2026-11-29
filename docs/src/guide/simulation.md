@@ -89,7 +89,7 @@ simulate one run, for example `simulate(obj, stv; sz = 100_000 => 1)`; its `stde
 ### Conditional moments
 
 To summarize particular states of the economy, define samples with `filters`. Each function
-selects periods to include, and `uncond` is always reported as well. Here `low_K` keeps periods when
+selects periods to include. The `uncond` sample is reported too. Here `low_K` keeps periods when
 capital is more than 3% below its deterministic steady state:
 
 ```@example sim
@@ -242,7 +242,7 @@ arguments:
 |:-------------|:-----------------------|:--------|
 | `varnames`   | all endogenous states  | variables to plot, in the order of rows and columns |
 | `exst`       | all                    | keep only periods in this exogenous state |
-| `maxpoints`  | `nothing` (all points) | randomly subsample scatter panels to at most this many points; histograms always use all data |
+| `maxpoints`  | `nothing` (all points) | randomly subsample scatter panels to at most this many points; histograms use all data |
 | `stategrid`  | `nothing`              | an `AbstractStateSpaceGrid`, such as `obj.ssg`; draws thin grey lines at its nodes |
 
 For long simulations set `maxpoints`: interactive backends such as `plotly()` slow down with many

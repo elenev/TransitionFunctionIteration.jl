@@ -10,7 +10,7 @@ Plot simulation errors as a grid: rows = exogenous states, columns = error varia
 - `stategrid`:   an `AbstractStateSpaceGrid`; if supplied, overlays thin grey lines at each
                  grid node for the selected endogenous states (within the data axis bounds)
 - `maxpoints`:   if set, randomly subsample each panel to at most this many points before
-                 plotting (default: `nothing` — plot all). Axis limits are always computed
+                 plotting (default: `nothing` — plot all). Axis limits are computed
                  from the full data. The same sample is used across all error columns for a
                  given exogenous state row.
 
@@ -196,7 +196,7 @@ Plot a P×P scatterplot matrix of endogenous state (or other) variables.
 - `varnames`:  variables to plot (default: all endogenous states)
 - `exst`:      if set, filter to rows where `sim.exst == exst` before plotting (default: all)
 - `maxpoints`:  if set, randomly subsample to at most this many points for scatter panels
-               (default: `nothing` — plot all). Histogram panels always use the full data.
+               (default: `nothing` — plot all). Histogram panels use the full data.
 - `stategrid`:  an `AbstractStateSpaceGrid`; if supplied, overlays thin grey lines at each
                grid node for any plotted variable that is an endogenous state (within data
                axis bounds). Scatter panels get vlines and hlines; histogram panels get vlines.
