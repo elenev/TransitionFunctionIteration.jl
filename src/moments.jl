@@ -331,7 +331,12 @@ function extract_moment_values(r::EconomyResult, m::ParameterMoment)
 end
 
 # a calculated moment reads its inputs from the same source; this also nests
-extract_moment_values(source, m::CalculatedMoment) = (m.f(map(c -> getmoment(source, c), m.inputs)), nothing)
+function extract_moment_values(source, m::CalculatedMoment)
+    # `map` over the plain tuple: when moments nest, the compiler loses track of types inside
+    # Julia's `map` over a NamedTuple
+    inputs = map(c -> getmoment(source, c), values(m.inputs))
+    return m.f(NamedTuple{keys(m.inputs)}(inputs)), nothing
+end
 
 _transform(t, value, ::Nothing) = t(value)
 _transform(t, value, basis) = t(value; basis)

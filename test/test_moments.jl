@@ -256,6 +256,9 @@ end
             @test (@inferred getmoment(res1, nested)) == 9.0
             @test (@inferred getmoment(economies, total, :big, :base)) == 10.0
             @test allocs(getmoment, res1, nested) <= allocs(getmoment, res1, irfC) + allocs(getmoment, res1, stdK) + allocs(getmoment, res1, SimulationMoment(:C))
+            # a calculated moment whose only input is a calculated moment
+            alone = CalculatedMoment(nt -> nt.t, (t = CalculatedMoment(nt -> nt.s, (s = stdK,)),))
+            @test allocs(getmoment, res1, alone) <= allocs(getmoment, res1, stdK)
         end
     end
 end
