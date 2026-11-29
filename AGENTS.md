@@ -98,7 +98,8 @@ not by `status` alone.
 
 ## Documentation and releases
 
-- Update docstrings and `docs/src` with any change in behavior. Write them for users, in terms of
-  observable behavior.
+- Docstrings and `docs/src` follow every change in behavior. A session that changes code doesn't
+  write them. It lists the behavior changes, and a separate session proposes the text for approval.
+- Write docstrings and docs for users, in terms of observable behavior.
 - Derivations are in Typst (`examples/intermedap.typ`); use Typst syntax there, not LaTeX.
 - Do not change the version in `Project.toml` unless asked.
