@@ -1,264 +1,92 @@
 # API Reference
 
-## Core workflow
+## Workflow
 
-```@docs
-solve_and_simulate
-main_setup
-main_execute!
+```@autodocs
+Modules = [TransitionFunctionIteration]
+Pages = ["TransitionFunctionIteration.jl"]
+Private = false
+```
+
+## Setup and solution
+
+```@autodocs
+Modules = [TransitionFunctionIteration]
+Pages = ["setup.jl", "execution.jl", "logging.jl"]
+Private = false
 ```
 
 ## Model interface
 
-Implement these functions for your model type to supply its equations, grids and steady state.
-Use the augmentation functions for additional simulation variables or error measures.
-See [Implementing a Model](@ref) for examples and the required return values.
+Implement these functions to supply your model's equations, grids and steady state; see
+[Implementing a Model](@ref). Further optional functions are listed under setup, solution and
+simulation.
 
-```@docs
-calc_eqm
-compute_next_period_values
-steadystate
-TransitionFunctionIteration.steadystate_system
-define_endog_grids
-augment_simulation
-dynamic_depth
-augment_errors
+```@autodocs
+Modules = [TransitionFunctionIteration]
+Pages = ["stubs.jl"]
+Private = false
 ```
 
-## Solution types
+## Types
 
-```@docs
-ModelSolution
-SteadyState
-NextPeriod
+```@autodocs
+Modules = [TransitionFunctionIteration]
+Pages = ["abstract_types.jl", "solution_types.jl"]
+Private = false
 ```
 
-### Evaluation modes
+## State space, interpolation and exogenous process
 
-```@docs
-SolveMode
-IterateMode
-SimulateMode
+```@autodocs
+Modules = [TransitionFunctionIteration]
+Pages = ["named_interpolations.jl", "exog.jl"]
+Private = false
 ```
 
-### Steady-state modes
-
 ```@docs
-AnalyticalSteadyStateMode
-FixedPointSteadyStateMode
-SystemSteadyStateMode
+TransitionFunctionIteration.Statistics.mean(::TransitionFunctionIteration.AbstractExogenv)
+TransitionFunctionIteration.Statistics.var(::TransitionFunctionIteration.AbstractExogenv)
+TransitionFunctionIteration.Statistics.std(::TransitionFunctionIteration.AbstractExogenv)
+TransitionFunctionIteration.Statistics.median(::TransitionFunctionIteration.AbstractExogenv)
 ```
 
-### Solution methods
+## Simulation and impulse responses
 
-```@docs
-TFIMethod
-STPFIMethod
+```@autodocs
+Modules = [TransitionFunctionIteration]
+Pages = ["simulation.jl", "irf.jl", "irfplotting.jl"]
+Private = false
 ```
 
-### Variable bounds
+## Moments and tables
 
-```@docs
-TransitionFunctionIteration.Bounded
-TransitionFunctionIteration.Unbounded
-TransitionFunctionIteration.LowerBounded
-TransitionFunctionIteration.UpperBounded
-TransitionFunctionIteration.IntervalBounded
+```@autodocs
+Modules = [TransitionFunctionIteration]
+Pages = ["moments.jl", "statistics_types.jl", "tables.jl", "provenance.jl"]
+Private = false
 ```
 
-## State space and interpolation
+## Transformations
 
-```@docs
-StateSpaceGrid
-Interpolant
-points
-```
-
-## Exogenous environment
-
-```@docs
-ExogenvAR1
-ergodic_distro
-```
-
-## Simulation
-
-```@docs
-simulate_markov_chain
-sample_shocks
-compute_expectations
-make_point
-```
-
-## Impulse responses
-
-```@docs
-simulate_irf
-IRFResult
-ReportedVariable
-IRFPage
-```
-
-## Moments and comparison
-
-```@docs
-MomentArray
-row_names
-col_names
-row_key
-stack_moments
-AbstractMoment
-TransitionFunctionIteration.transformation
-TransitionFunctionIteration.compare_transformation
-TransitionFunctionIteration.Transformations.requires_basis
-SimulationMoment
-ImpulseMoment
-ParameterMoment
-CalculatedMoment
-@CalculatedMoment
-TransitionFunctionIteration.lifted
-EconomyResult
-collect_parameters
-getmoment
-compare_economies
-describe(::SimulationPanel)
-calc_error_stats
-```
-
-## Saved results (with OutputVault)
-
-```@docs
-save_result
-load_result
-TransitionFunctionIteration.migrate_irf!
-TransitionFunctionIteration.to_portable
-TransitionFunctionIteration.from_portable
-```
-
-## Simulation results and provenance
-
-```@docs
-SimulationPanel
-SimulationErrorPanel
-irf_paths
-solution_id
-Provenance
-SimulationSettings
-IRFSettings
-```
-
-## Logging
-
-```@docs
-ExecutionLogger
-TerminalLogger
-CSVLogger
-COMPLETE
-ITERATION
-ITERATIONFAILED
-FAILEDPOINT
+```@autodocs
+Modules = [TransitionFunctionIteration.Transformations]
+Pages = ["transformations.jl"]
+Private = false
 ```
 
 ## Economics utilities
 
-```@docs
-fisher_burmeister
+```@autodocs
+Modules = [TransitionFunctionIteration]
+Pages = ["economics.jl"]
+Private = false
 ```
 
 ## Template
 
-```@docs
-generate_template
-```
-
-## All other documented symbols
-
 ```@autodocs
 Modules = [TransitionFunctionIteration]
-Filter = t -> begin
-    already = [
-        TransitionFunctionIteration.solve_and_simulate,
-        TransitionFunctionIteration.main_setup,
-        TransitionFunctionIteration.main_execute!,
-        TransitionFunctionIteration.calc_eqm,
-        TransitionFunctionIteration.compute_next_period_values,
-        TransitionFunctionIteration.steadystate,
-        TransitionFunctionIteration.steadystate_system,
-        TransitionFunctionIteration.define_endog_grids,
-        TransitionFunctionIteration.augment_simulation,
-        TransitionFunctionIteration.augment_errors,
-        TransitionFunctionIteration.ModelSolution,
-        TransitionFunctionIteration.SteadyState,
-        TransitionFunctionIteration.NextPeriod,
-        TransitionFunctionIteration.SolveMode,
-        TransitionFunctionIteration.IterateMode,
-        TransitionFunctionIteration.SimulateMode,
-        TransitionFunctionIteration.AnalyticalSteadyStateMode,
-        TransitionFunctionIteration.FixedPointSteadyStateMode,
-        TransitionFunctionIteration.SystemSteadyStateMode,
-        TransitionFunctionIteration.TFIMethod,
-        TransitionFunctionIteration.STPFIMethod,
-        TransitionFunctionIteration.Bounded,
-        TransitionFunctionIteration.Unbounded,
-        TransitionFunctionIteration.LowerBounded,
-        TransitionFunctionIteration.UpperBounded,
-        TransitionFunctionIteration.IntervalBounded,
-        TransitionFunctionIteration.StateSpaceGrid,
-        TransitionFunctionIteration.Interpolant,
-        TransitionFunctionIteration.points,
-        TransitionFunctionIteration.ExogenvAR1,
-        TransitionFunctionIteration.ergodic_distro,
-        TransitionFunctionIteration.simulate_markov_chain,
-        TransitionFunctionIteration.sample_shocks,
-        TransitionFunctionIteration.compute_expectations,
-        TransitionFunctionIteration.make_point,
-        TransitionFunctionIteration.simulate_irf,
-        TransitionFunctionIteration.IRFResult,
-        TransitionFunctionIteration.ReportedVariable,
-        TransitionFunctionIteration.IRFPage,
-        TransitionFunctionIteration.MomentArray,
-        TransitionFunctionIteration.row_names,
-        TransitionFunctionIteration.col_names,
-        TransitionFunctionIteration.row_key,
-        TransitionFunctionIteration.stack_moments,
-        TransitionFunctionIteration.AbstractMoment,
-        TransitionFunctionIteration.SimulationMoment,
-        TransitionFunctionIteration.ImpulseMoment,
-        TransitionFunctionIteration.ParameterMoment,
-        TransitionFunctionIteration.CalculatedMoment,
-        TransitionFunctionIteration.var"@CalculatedMoment",
-        TransitionFunctionIteration.lifted,
-        TransitionFunctionIteration.transformation,
-        TransitionFunctionIteration.compare_transformation,
-        TransitionFunctionIteration.Transformations.requires_basis,
-        TransitionFunctionIteration.EconomyResult,
-        TransitionFunctionIteration.collect_parameters,
-        TransitionFunctionIteration.getmoment,
-        TransitionFunctionIteration.compare_economies,
-        TransitionFunctionIteration.save_result,
-        TransitionFunctionIteration.load_result,
-        TransitionFunctionIteration.migrate_irf!,
-        TransitionFunctionIteration.to_portable,
-        TransitionFunctionIteration.from_portable,
-        TransitionFunctionIteration.describe,
-        TransitionFunctionIteration.calc_error_stats,
-        TransitionFunctionIteration.SimulationPanel,
-        TransitionFunctionIteration.SimulationErrorPanel,
-        TransitionFunctionIteration.irf_paths,
-        TransitionFunctionIteration.solution_id,
-        TransitionFunctionIteration.Provenance,
-        TransitionFunctionIteration.SimulationSettings,
-        TransitionFunctionIteration.IRFSettings,
-        TransitionFunctionIteration.ExecutionLogger,
-        TransitionFunctionIteration.TerminalLogger,
-        TransitionFunctionIteration.CSVLogger,
-        TransitionFunctionIteration.COMPLETE,
-        TransitionFunctionIteration.ITERATION,
-        TransitionFunctionIteration.ITERATIONFAILED,
-        TransitionFunctionIteration.FAILEDPOINT,
-        TransitionFunctionIteration.fisher_burmeister,
-        TransitionFunctionIteration.generate_template,
-    ]
-    !(t in already)
-end
+Pages = ["template.jl"]
+Private = false
 ```

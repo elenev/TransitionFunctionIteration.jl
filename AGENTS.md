@@ -26,7 +26,7 @@ julia --project=docs docs/make.jl             # documentation, including the exe
 | Moments, `getmoment`, `MomentRows` (the numbers of a saved run) | `src/moments.jl` |
 | `compare_economies` | `src/simulation.jl` |
 | Portable data of solutions, steady states, interpolants and models (`to_portable`, `from_portable`) | `src/portable.jl` |
-| `save_result`, `load_result` and the other functions with OutputVault methods | `src/TransitionFunctionIteration.jl` |
+| `save_result`, `load_result` and the other functions with OutputVault methods | `src/saving.jl` |
 | OutputVault extension: storage of TFI's types, `save_result`, queries | `ext/TransitionFunctionIterationOutputVaultExt.jl` |
 
 Read the interface contracts in the model guide and the docstrings before changing them;
@@ -98,7 +98,11 @@ not by `status` alone.
 
 ## Documentation and releases
 
-- Update docstrings and `docs/src` with any change in behavior. Write them for users, in terms of
-  observable behavior.
+- Docstrings and `docs/src` follow every change in behavior. A session that changes code doesn't
+  write them. It lists the behavior changes, and a separate session proposes the text for approval.
+- Write docstrings and docs for the reader, not from what you know. The reader is an economist
+  trying to do something, and has not seen the code or the discussion. Each sentence should answer
+  a question they have at that point on the page, in the words you would use with a colleague. A
+  fact being true is not enough reason to include it.
 - Derivations are in Typst (`examples/intermedap.typ`); use Typst syntax there, not LaTeX.
 - Do not change the version in `Project.toml` unless asked.

@@ -55,6 +55,20 @@ get_next_exst(t, ssidx, exog_run) = t < length(exog_run) ? exog_run[t+1] : ssidx
 # Merge scalar fx errors with transition errors selected for the realized next exog state.
 merge_error(fx_nt, transerr, next_exst) = merge(fx_nt, map(v -> v[next_exst], transerr))
 
+"""
+    normalize_fx_errors(mdl, fx_nt, simvars) -> NamedTuple
+
+Rescale the equation errors that [`simulate`](@ref) reports, for example by dividing a residual by
+a price. This makes errors easier to compare across equations. It does not affect the solution.
+
+Define a method for your model type. The default returns `fx_nt` unchanged.
+
+- `fx_nt`: the residuals of `calc_eqm` at one simulated state, as a NamedTuple. If `calc_eqm`
+  returns a vector, the names are `fx1`, `fx2` and so on.
+- `simvars`: the state, the exogenous variables and the `simvars` of `calc_eqm` at that state.
+
+Return a NamedTuple of scalar errors.
+"""
 function normalize_fx_errors(::AbstractModel, fx_nt, simvars)
     return fx_nt
 end
@@ -87,6 +101,21 @@ by `augment_simulation(run, model)`. It is the default of `simulate`'s `context_
 """
 dynamic_depth(::AbstractModel) = 0
 
+"""
+    apply_function_to_variables(f, oldnames, sim, newnames = oldnames) -> NamedTuple
+
+Call `f(x, sim)` for each variable `x` of `sim` listed in `oldnames`. Return the results in a
+NamedTuple.
+
+`newnames` is a tuple of Symbols, or a function that turns an old name into a new one. `sim` is a
+`StructVector`, such as the run passed to [`augment_simulation`](@ref).
+
+Unlike `map` over the names, the result stays type-stable when the variables have different types.
+
+```julia
+apply_function_to_variables((x, sim) -> growth_rate(x), (:Y, :C), run, v -> Symbol(v, :_gr))
+```
+"""
 @inline apply_function_to_variables(f, oldnames, sim) = apply_function_to_variables(f, oldnames, sim, oldnames)
 
 @inline function apply_function_to_variables(f, oldnames::NTuple, sim, newnames = oldnames)
@@ -186,8 +215,8 @@ end
 """
     augment_errors(obj, state, out, trans) -> (scalar_nt, vector_nt)
 
-Add model-specific accuracy measures to the errors that `simulate` reports. Define a method of
-this function to replace the default, which adds none.
+Add model-specific accuracy measures to the errors that `simulate` reports. Define a method for
+your model, with `obj::ModelSolution{<:MyModel}`, to add errors. The default adds none.
 
 `simulate` calls it at each simulated state, after evaluating the equilibrium conditions:
 
@@ -199,8 +228,9 @@ this function to replace the default, which adds none.
 
 Return a pair of NamedTuples:
 
-- `scalar_nt`: scalars, added to the equation errors. A name that matches an existing equation
-  error replaces it.
+- `scalar_nt`: scalar errors, added to the equation errors. A name that matches an equation error
+  replaces that error. [`normalize_fx_errors`](@ref) does not rescale these errors, so scale them
+  here if needed.
 - `vector_nt`: vectors with one entry per next-period exogenous state, added to the transition
   errors. `simulate` keeps the entry for the realized next state.
 
@@ -219,7 +249,8 @@ function calc_result(state, obj)
     # Expand transitions and compute errors
     out_trans = expand_transitions(out.trans, obj.exogenv)
     #out_trans = obj.Tfct(state)
-    fx_nt = _fx_to_nt(out.fx)
+    simvars = merge(state, exog, out.simvars)
+    fx_nt = normalize_fx_errors(obj.model, _fx_to_nt(out.fx), simvars)   # default: unchanged
     transerr = map(-, out_trans, trans)   # NamedTuple of SVectors, one per exog state
 
     # Model-specific extra diagnostics (default: none, zero extra cost -- see augment_errors)
@@ -227,7 +258,7 @@ function calc_result(state, obj)
     fx_nt = merge(fx_nt, scalar_nt)
     transerr = merge(transerr, vector_nt)
 
-    return StructArray(trans), merge(state, exog, out.simvars), fx_nt, transerr
+    return StructArray(trans), simvars, fx_nt, transerr
 end
 
 """
@@ -247,7 +278,9 @@ starting state.
 
 Returns `(simseries, errs)`, both `N_periods × N_runs`:
 - `simseries`: `SimulationPanel` of state and output variables
-- `errs`: `SimulationErrorPanel` of equation and transition errors
+- `errs`: `SimulationErrorPanel` of equation and transition errors. Equation errors are the
+  residuals of `calc_eqm`. [`normalize_fx_errors`](@ref) can rescale them, and
+  [`augment_errors`](@ref) can add more.
 
 Both carry the same `Provenance{SimulationSettings}`. The first `burn` periods are simulated but
 not used for anything. The next `context_periods` are the history that variables of
@@ -379,7 +412,8 @@ end
 const default_percentiles = SVector(5, 25, 50, 75, 95);
 
 
-ac1(x) = cor(view(x, 2:length(x)), view(x, 1:length(x)-1))
+# first-order autocorrelation; NaN with fewer than two values
+ac1(x) = length(x) > 1 ? cor(view(x, 2:length(x)), view(x, 1:length(x)-1)) : NaN
 
 
 # A multivariate stat function (v, sim) -> scalar that accesses sim field S by name.
@@ -470,6 +504,9 @@ function _build_correlation_functions(correlation_vars)
 
     # (Auto)correlation function; col = getproperty(sim, s) resolved by MultivariateStatFun
     function _cor(v, col, n)
+        if length(v) <= n
+            return NaN
+        end
         n == 0 && return cor(v, col)
         return cor(view(v, n+1:length(v)), view(col, 1:length(col)-n))
     end
@@ -489,7 +526,8 @@ Compute per-variable summary statistics for the simulation panel.
 `filters` is a NamedTuple of callables, each taking one time-period element of the panel
 (a NamedTuple of variable values) and returning a `Bool`. Statistics are computed on the
 subsample of periods where the filter returns `true`. The default `Returns(true)` passes
-every period (unconditional moments).
+every period (unconditional moments). A statistic is `NaN` if any run has too few selected periods
+to compute it.
 
 Returns `(; moments, stderrs)` where `moments` and `stderrs` are NamedTuples of `MomentArray`s,
 keyed by filter names. For the default `filters=(uncond=Returns(true),)`, access the
@@ -604,13 +642,16 @@ end
     linearize(obj::ModelSolution, stv::SteadyState; loglin=true) -> (MomentArray, MomentArray)
     linearize(simseries, stv::SteadyState; loglin=true)         -> (MomentArray, MomentArray)
 
-Compute linear approximations to the value and transition functions around the steady state `stv`.
+Fit linear approximations of the value and transition functions around the steady state `stv`.
 
-The first form linearizes the solution object `obj` at each grid point; the second form runs an
-OLS regression over the simulation panel. Returns `(vcoefs, tcoefs)` where each is a `MomentArray`
-with rows = variable names and columns = `(constant, state vars...)`.
+Each is a least-squares regression. The first form uses all grid points of the solution `obj`. The
+second form uses the periods of a simulation.
 
-Set `loglin=false` for level deviations instead of log deviations.
+`vcoefs` has one row for each `Vfct` variable. Its columns are `constant` and the current states.
+`tcoefs` has one row for each next-period endogenous state, such as `K′`. It also has a column for
+each next-period exogenous variable, such as `A′`.
+
+Variables are log deviations from the steady state. Set `loglin = false` for level deviations.
 """
 linearize(simseries::SimulationPanel, stv::SteadyState; kwargs...) =
     linearize(simseries.data, stv; kwargs...)
@@ -650,49 +691,131 @@ end
 ## Moment comparison across economies
 
 """
-    compare_economies(moments, economies; base = 1, compare_transform = true,
-                      parameters = nothing) -> MomentArray
+    compare_economies(moments, group, more...; base = 1, compare_transform = true,
+                      parameters = nothing, start = :ss) -> MomentArray
 
-The `moments` across economies: one row per moment, one column per economy, with row key `moment`.
-[`stack_moments`](@ref) turns the table into long form.
+Compare moments across model economies and data. `group` and the optional `more` are the sets of
+columns to show, such as your data and your model economies. Each set is a NamedTuple or a
+`RunPattern`. A `RunPattern` selects saved runs (see [Comparing saved runs](@ref)). The table has one
+row for each moment.
 
-- `moments`: a NamedTuple of [`AbstractMoment`](@ref)s; a bare variable name is a
-  [`SimulationMoment`](@ref) with default settings.
-- `economies`: the economies' results, keyed by name: a NamedTuple of [`EconomyResult`](@ref)s (or
-  `describe(...).moments` collections, for simulation moments only). With OutputVault loaded, also saved runs: a
-  NamedTuple of `RunHandle`s, or a `RunPattern`, whose runs are named by their variant. IRFs of
-  saved runs are read from the starting point `start` (keyword, default `:ss`), and runs that hold
-  none of the numbers the moments need are left out with a warning.
-- `base`: the economy (a name or position) the others are compared with.
-- `compare_transform`: with `true`, each economy other than `base` shows the moment's
-  `compare_transformation` of its reported value with the base's reported value as the basis; with
-  `false`, every economy shows its reported value.
-- `parameters`: model parameters shown as rows above the moments: `nothing` (none), `:distinct`
-  (those whose values differ across the economies, in alphabetical order; a parameter that some
-  economies lack differs, and is `missing` there) or a collection of parameter names. They are read
-  from the economies' parameters, as [`ParameterMoment`](@ref)s are.
+- `moments`: a NamedTuple of [`AbstractMoment`](@ref)s. A variable name such as `:C` is treated as
+  `SimulationMoment(:C)`.
+- `group`, `more...`: columns appear in the order given. Their names must differ. An entry of a
+  NamedTuple can be:
+  - an [`EconomyResult`](@ref), or `describe(...).moments` for simulation moments;
+  - a saved run (see [Comparing saved runs](@ref));
+  - data: a NamedTuple of numbers or `missing`, named like the moments, such as `(mean_C = 2.5,)`.
+- `base`: the column that the economies are compared with. Give a column name, or a position counting
+  only the economies. The default is the first economy.
+- `compare_transform`: if `true`, each economy other than the base shows the moment's
+  `compare_transformation` of its value, with the base's value as the basis. If `false`, each economy
+  shows its own value.
+- `parameters`: model parameters to show above the moments. Use `:distinct` for those that differ
+  across economies, or list their names. By default, none are shown.
+- `start`: the label of the impulse responses to read from saved runs (see
+  [Comparing saved runs](@ref)).
 
-Every cell is read with [`getmoment`](@ref), the same way for results in memory and for saved runs.
-A cell is `missing` where the economy lacks a number the moment needs (or, when compared, the base
-economy does).
+Data appear as you typed them. A moment with no data value shows as `missing`. Data entries that
+match no moment are ignored.
+
+A cell is `missing` if the economy does not have a number that the moment needs. With a comparison
+such as `DiffLevel`, it is also `missing` if the base does not have it.
+
+[`stack_moments`](@ref) puts the table in long form.
+
+# Examples
+
+```julia
+data = (mean_C = 2.5,)
+compare_economies((; mean_C = :C), (; data), (; baseline, high_vol))
+```
 """
-function compare_economies(moments::NamedTuple, economies::NamedTuple; base::Union{Integer, Symbol} = 1,
-                           compare_transform::Bool = true, parameters = nothing)
+function compare_economies(moments::NamedTuple, group, more...; base::Union{Integer, Symbol} = 1,
+                           compare_transform::Bool = true, parameters = nothing, start = :ss)
     moments = _as_moments(moments)
-    base = base isa Integer ? keys(economies)[base] : base
-    table = MomentArray([_cell(economies, m, e, base, compare_transform) for m in values(moments), e in keys(economies)],
-                        moments, economies; rowkey = :moment)
+    given = _columns((group, more...))
+    base = _comparison_base(given, base)
+    economies = _read_runs(_economies(given), moments, start, parameters)
+    columns = _columns_read(given, economies)
+    if !haskey(columns, base)
+        _base_without_moments(base)
+    end
+    table = MomentArray([_cell(columns, name, moments[name], c, base, compare_transform) for name in keys(moments), c in keys(columns)],
+                        moments, columns; rowkey = :moment)
+    if !isempty(moments) && all(ismissing, view(table.data, :, col_index(table, base)))
+        _base_without_moments(base)
+    end
     if !isnothing(parameters)
-        table = [_parameter_table(economies, parameters); table]
+        table = [_parameter_table(columns, economies, parameters); table]
     end
     return table
 end
 
-# a cell: the moment in economy `e`, or `missing` if the economy lacks a number it needs (a
-# KeyError, or a BoundsError for a period outside an IRF)
-function _cell(economies, m, e, base, compare_transform)
+## The columns of a comparison: economies and data
+
+# the columns of all the groups, in order, each name once
+function _columns(groups)
+    named = map(_named_columns, groups)
+    names = collect(Symbol, Iterators.flatten(map(keys, named)))
+    if !allunique(names)
+        throw(ArgumentError("column names repeat across the groups: $(join(names, ", "))"))
+    end
+    return merge(named...)
+end
+
+# a group as a NamedTuple of columns; the OutputVault extension adds RunPatterns
+_named_columns(group::NamedTuple) = group
+_named_columns(group) =
+    throw(ArgumentError("columns are given in NamedTuples or RunPatterns, not as a $(nameof(typeof(group)))"))
+
+# data: values keyed by the moments' names, shown as given; as the base, others are compared with them
+const MomentData = NamedTuple{<:Any, <:Tuple{Vararg{Union{Real, Missing}}}}
+_is_data(column) = column isa MomentData
+_data_value(data, name::Symbol) = float(get(data, name, missing))
+
+# the columns that are not data
+function _economies(columns)
+    names = Tuple(k for k in keys(columns) if !_is_data(columns[k]))
+    return NamedTuple{names}(columns)
+end
+
+# the base's name: any column by its name; a position counts the economies as given
+function _comparison_base(columns, base)
+    if base isa Symbol && haskey(columns, base)
+        return base
+    end
+    return _base_name(_economies(columns), base)
+end
+
+# saved runs become economies once their numbers are read, which the OutputVault extension does
+_is_saved(economy) = false
+function _read_saved end
+function _read_runs(economies, moments, start, parameters)
+    if !any(_is_saved, values(economies))
+        return economies
+    end
+    return _read_saved(economies, moments, start, parameters)
+end
+
+# the columns with the economies as read; a saved run that was left out has no column
+function _columns_read(columns, economies)
+    names = Tuple(k for k in keys(columns) if _is_data(columns[k]) || haskey(economies, k))
+    return NamedTuple{names}(map(k -> get(economies, k, columns[k]), names))
+end
+
+# a cell: data as given; an economy's moment, compared with the base's, or `missing` if a number it
+# needs is lacking (a KeyError, or a BoundsError for a period outside an IRF)
+function _cell(columns, name, m, c, base, compare_transform)
+    if _is_data(columns[c])
+        return _data_value(columns[c], name)
+    end
     try
-        return compare_transform ? getmoment(economies, m, e, base) : getmoment(economies[e], m)
+        value = getmoment(columns[c], m)
+        if !compare_transform || c == base
+            return value
+        end
+        return _compared(m, value, () -> _base_value(columns[base], name, m))
     catch err
         if !(err isa KeyError || err isa BoundsError)
             rethrow()
@@ -701,17 +824,32 @@ function _cell(economies, m, e, base, compare_transform)
     end
 end
 
-# the parameters as rows, one column per economy, with the moments' row key
-function _parameter_table(economies, parameters)
+# the base's value of the moment called `name`: data state it, an economy gives it
+function _base_value(column, name, m)
+    if !_is_data(column)
+        return getmoment(column, m)
+    end
+    value = _data_value(column, name)
+    if ismissing(value)
+        throw(KeyError(name))
+    end
+    return value
+end
+
+# the parameters as rows, with the moments' row key; data columns hold none
+function _parameter_table(columns, economies, parameters)
     names = _parameter_list(economies, parameters)
-    data = [_parameter_value(e, p) for p in names, e in values(economies)]
-    return MomentArray(data, names, keys(economies); rowkey = :moment)
+    value(p, c) = haskey(economies, c) ? _parameter_value(economies[c], p) : missing
+    data = [value(p, c) for p in names, c in keys(columns)]
+    return MomentArray(data, names, keys(columns); rowkey = :moment)
 end
 
 function _parameter_list(economies, parameters)
     if parameters === :distinct
-        names = sort!(unique(Iterators.flatmap(_parameter_names, values(economies))))
-        return Tuple(p for p in names if !allequal(_parameter_value(e, p) for e in values(economies)))
+        # compared across the economies that have parameters
+        holders = filter(e -> !isempty(_parameter_names(e)), collect(Any, values(economies)))
+        names = sort!(unique(Iterators.flatmap(_parameter_names, holders)))
+        return Tuple(p for p in names if !allequal(_parameter_value(e, p) for e in holders))
     end
     if parameters isa Symbol
         throw(ArgumentError("parameters must be nothing, :distinct or a collection of parameter names, not :$parameters"))

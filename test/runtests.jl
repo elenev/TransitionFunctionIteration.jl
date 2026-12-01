@@ -103,5 +103,7 @@ end
     include("test_tables.jl")    # uses obj, stv, simseries, errs from test_ngm.jl
     include("test_portable.jl")  # uses obj, stv from test_ngm.jl and ForecastNGM from test_forecasts.jl
     include("test_outputvault.jl") # uses those fixtures and ForecastNGM from test_forecasts.jl
+    include("test_examples.jl")
+    include("test_public.jl")
     include("test_Aqua.jl")
 end

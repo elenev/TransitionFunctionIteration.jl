@@ -39,16 +39,6 @@ does not say otherwise).
 """
 const DEFAULT_ROWKEY = :__row
 
-"""
-    MomentArray(data, rows, cols; rowkey = :__row)
-
-A labeled matrix of simulation moments. `rows` and `cols` are tuples of unique
-symbols baked into the type, enabling compile-time lookup via `getmoment`.
-
-`rowkey` names the column of row names when the array is a table (Tables.jl), and is part of the
-type like the names: `describe` calls the rows `variable`, `calc_error_stats` `equation`,
-`compare_economies` `moment`. It must differ from the column names.
-"""
 # the checks of the labels against the data, shared by the constructors
 @inline function _check_labels(ROWS, COLS, ROWKEY, data)
     allunique(ROWS) || throw(ArgumentError("Row names must be unique: $ROWS"))
@@ -62,6 +52,16 @@ type like the names: `describe` calls the rows `variable`, `calc_error_stats` `e
     nothing
 end
 
+"""
+    MomentArray(data, rows, cols; rowkey = :__row)
+
+A labeled matrix of simulation moments. `rows` and `cols` are tuples of unique
+symbols baked into the type, enabling compile-time lookup via `getmoment`.
+
+`rowkey` names the column of row names when the array is a table (Tables.jl), and is part of the
+type like the names: `describe` calls the rows `variable`, `calc_error_stats` `equation`,
+`compare_economies` `moment`. It must differ from the column names.
+"""
 struct MomentArray{ROWS, COLS, T, M <: AbstractMatrix{T}, ROWKEY} <: AbstractMatrix{T}
     data::M
 
@@ -91,6 +91,16 @@ _varnames(names::Tuple{Vararg{Symbol}}) = names
 @inline MomentArray(data, rows::_HasVarnames, cols::_HasVarnames; rowkey::Symbol = DEFAULT_ROWKEY) =
     MomentArray{_varnames(rows), _varnames(cols)}(data; rowkey)
 
+"""
+    @MomentArray data rows cols
+
+Create a [`MomentArray`](@ref) from the matrix `data`. `rows` and `cols` are tuples of Symbols that
+name its rows and columns.
+
+```julia
+@MomentArray [1.0 0.2; 3.0 0.5] (:C, :K) (:mean, :std)
+```
+"""
 macro MomentArray(data, rows, cols)
     return :( MomentArray{$(esc(rows)), $(esc(cols))}($(esc(data))) )
 end
@@ -284,7 +294,8 @@ Thin wrapper around a 2-D `StructArray` (periods × runs) of equation residuals 
 `calc_error_stats` for summary statistics. `provenance` is the simulation's
 `Provenance{SimulationSettings}`, or `nothing`.
 
-The second form restores a panel from a table written from one, e.g. a parquet file.
+The second form constructs a panel from a table with one row for each run and period. The columns
+`__run` and `__period` identify the row, and each of the other columns holds one error series.
 """
 struct SimulationErrorPanel{T, N, A<:StructArray{T, N}} <: AbstractArray{T,N}
     data::A
@@ -322,8 +333,11 @@ Thin wrapper around a 2-D `StructArray` (periods × runs) of simulated variables
 `endog_states`). All fields are accessible via `panel.varname`. `provenance` is the
 simulation's `Provenance{SimulationSettings}`, or `nothing`.
 
-The table forms restore a panel from a table, e.g. a parquet file. A table written from a
-panel carries the endogenous state names; for other tables, supply them as `endog_names`.
+The other two forms construct a panel from a table with one row for each run and period. The columns
+`__run` and `__period` identify the row, and each of the other columns holds one variable.
+
+`endog_names` lists the endogenous states, such as `(:K,)`. It can be omitted for a table saved from
+a `SimulationPanel`, which records them.
 """
 struct SimulationPanel{T, N, NAMES, A<:StructArray{T, N}} <: AbstractArray{T,N}
     data::A

@@ -1,11 +1,14 @@
 using Documenter
 using TransitionFunctionIteration
+using OutputVault, Parquet2   # loads the saving extension
 
 ENV["GKSwstype"] = "100"   # headless GR for the plots of the @example blocks
 
 makedocs(
     sitename = "TransitionFunctionIteration.jl",
-    modules = [TransitionFunctionIteration],
+    modules = [TransitionFunctionIteration,
+               Base.get_extension(TransitionFunctionIteration, :TransitionFunctionIterationOutputVaultExt)],
+    checkdocs = :public,
     pages = [
         "Home" => "index.md",
         "Guide" => [
@@ -13,10 +16,9 @@ makedocs(
             "guide/model.md",
             "guide/simulation.md",
             "guide/moments.md",
-            "guide/tables.md",
             "guide/outputvault.md",
         ],
-        "API Reference" => "api.md",
+        "API Reference" => ["api.md", "saving_api.md"],
     ]
 )
 

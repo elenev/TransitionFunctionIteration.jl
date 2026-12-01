@@ -338,6 +338,37 @@ end
     @test all(isnan, values(out_nan.moments.uncond(:x, (:mean, :std, :p50))))
 end
 
+@testset "describe — too few periods give NaN" begin
+    panel, _ = _nan_panel(; nans = false)       # x = t + 10r, so x % 10 is the period t
+    filters = (one = d -> d.x % 10 == 3, two = d -> d.x % 10 in (3, 4), three = d -> d.x % 10 in (3, 4, 5))
+    m = describe(panel; filters, correlation_vars = [:x => 0, :x => 1]).moments
+    @test m.one(:x, :mean) == 23.0
+    @test all(isnan, (m.one(:x, :std), m.one(:x, :ac), m.one(:x, :cor_x_lag1), m.one(:flag, :cor_x_lag0)))
+    @test m.one(:x, :cor_x_lag0) == 1.0         # a variable's correlation with itself
+    @test isfinite(m.two(:x, :std)) && isfinite(m.two(:x, :cor_x_lag0))
+    @test isnan(m.two(:x, :ac)) && isnan(m.two(:x, :cor_x_lag1))
+    @test isfinite(m.three(:x, :ac)) && isfinite(m.three(:x, :cor_x_lag1))
+end
+
+# ── normalize_fx_errors ─────────────────────────────────────────────────────────
+
+# AugErrModel with equation errors divided by a simulated variable plus a state, and the raw error
+# added by augment_errors
+struct FxNormModel <: AbstractModel end
+TFI.compute_next_period_values(next, ::FxNormModel, mode::EvaluationMode) =
+    TFI.compute_next_period_values(next, AugErrModel(), mode)
+TFI.calc_eqm(state, policy, ::FxNormModel, np::NextPeriod, mode::EvaluationMode) =
+    TFI.calc_eqm(state, policy, AugErrModel(), np, mode)
+TFI.normalize_fx_errors(::FxNormModel, fx_nt, simvars) = map(v -> v / (simvars.v + simvars.x), fx_nt)
+TFI.augment_errors(::ModelSolution{FxNormModel}, state, out, trans) = (; raw = out.fx.fx1), (;)
+obj_fx = ModelSolution(model = FxNormModel(), exogenv = e3, Pfct = pfct_ec, Vfct = vfct_ec, Tfct = tfct_ec, ssg = ssg_ex)
+
+@testset "normalize_fx_errors — applied to the equation errors of simulate" begin
+    simseries, errs = simulate(obj_fx; endog_start = (x = 1.0,), sz = 8 => 3, burn = 0, report_bounds = false)
+    @test errs.fx1 ≈ errs.raw ./ (simseries.v .+ simseries.x)    # augment_errors entries are not rescaled
+    @test !(errs.fx1 ≈ errs.raw)
+end
+
 @testset "simulate — reproducible across calls (threaded over runs)" begin
     kw = (endog_start = (x = 1.0,), sz = 8 => 4, burn = 0, report_bounds = false)
     s1, e1 = simulate(obj_ec; kw..., seed = 7)

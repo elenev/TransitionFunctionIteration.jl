@@ -99,20 +99,23 @@ end
 
 """
     MomentArray(table; rowkey = nothing)
+
+Construct a `MomentArray` from a table. One column of `table` holds the row names, and each of the
+other columns holds one statistic.
+
+`rowkey` is the name of the column with the row names. A table saved from a `MomentArray` records
+this name. For any other table it defaults to `:__row`.
+
     MomentArray{ROWS,COLS}(table; rowkey = nothing)
-    MomentArray{ROWS,COLS,T}(table; rowkey = nothing)
-    MomentArray{ROWS,COLS,T,M}(table; rowkey = nothing)
+
+Also check that the row names are `ROWS` and the statistics are `COLS`, in that order. Add an element
+type `T`, or `T` and a matrix type such as `SMatrix{3,2,Float64}`, to choose how the values are
+stored.
+
     MomentArray{ROWS,COLS,T,M,ROWKEY}(table)
 
-Restore a `MomentArray` from a table written from one, e.g. a parquet file. The column of row names
-is `rowkey`, else the one the table's metadata records, else `__row`; it becomes the array's row key.
-With `ROWS` and `COLS`, the table's names are checked against them; with `T`, the element type is
-set; with `M` the matrix type, e.g. `SMatrix{3,2,Float64}`, filled straight from the table's columns
-without an intermediate `Matrix`.
-
-The row key is only known at run time unless it is in the type: with `ROWKEY` the result type is
-known at compile time and restoring allocates little beyond reading the columns (a parquet file
-decodes a column on every read).
+Take the name of the row-name column from the type, so that the compiler can infer the type of the
+result.
 """
 function MomentArray(table; rowkey = nothing)
     key = _table_rowkey(table, rowkey)
@@ -280,8 +283,9 @@ tfi_metadata(irf::IRFResult) = merge(_provenance_metadata(irf.provenance), Dict(
 """
     irf_paths(irf::IRFResult)
 
-The raw IRF draws as a table: `__shock`, `__run`, `__period`, then the saved path variables.
-Empty if no paths were saved. Restore with `IRFResult(stats_table, paths_table)`.
+The simulated draws of an impulse response as a table, with the columns `__shock`, `__run` and
+`__period`, then one column for each variable in `path_vars`. The table is empty if the impulse
+response was simulated without `path_vars`.
 """
 irf_paths(irf::IRFResult) = IRFPaths(irf)
 

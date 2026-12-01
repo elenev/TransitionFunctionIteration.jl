@@ -1,12 +1,19 @@
 # Moments and Comparing Economies
 
-Use `compare_economies` to report means, volatilities, impulse responses and parameters side by
-side. Each row specifies a number to read from the economies' results and how to compare it with
-a baseline.
+Use `compare_economies` to put moments side by side: data next to a model, or one version of a model
+next to another. Each row of the table is a moment, a number to read from each economy's results.
+Each column is a model economy or a set of data values.
 
 The example compares two versions of the neoclassical growth model with different productivity
-volatility. Start with `obj`, `stv` and `simseries` from the [Quick Start](@ref), or obtain them by
-running `examples/ngm.jl`.
+volatility. Start with `ngm`, `obj`, `stv` and `simseries` from the [Quick Start](@ref), or obtain
+them by running the bundled model, which needs StaticArrays:
+
+```julia
+using TransitionFunctionIteration
+include(joinpath(pkgdir(TransitionFunctionIteration), "examples", "ngm.jl"))
+```
+
+To compare economies that you saved to disk, see [Comparing saved runs](@ref).
 
 ```@setup mom
 using TransitionFunctionIteration
@@ -73,6 +80,24 @@ table are the moments and its columns the economies:
 A bare variable name in place of a moment means `SimulationMoment(name)`, so `(C = :C, K = :K)` is a
 valid collection of moments.
 
+## Data beside the model
+
+To put data moments beside the model's, write them as a `NamedTuple` of numbers. Name each number
+after its moment. Then pass the data before the economies, as a column called `data`:
+
+```@example mom
+data = (mean_C = 1.2, std_C = 0.035)
+compare_economies(moments, (; data), economies; compare_transform = false)
+```
+
+`(; data)` is short for `(data = data,)`. You can pass several `NamedTuple`s of columns after
+`moments`. Columns appear in the order given. Their names must differ.
+
+- Use the moment's name (`mean_C`), not the variable's (`C`). A moment you leave out shows as
+  `missing`. Extra names are ignored.
+- Data are not transformed. Type each number in the units of the table. The example sets
+  `compare_transform = false` so that the model columns show the moments themselves.
+
 ## Kinds of moments
 
 - [`SimulationMoment`](@ref)`(var; sample = :uncond, stat = :mean)` is a statistic of a simulated
@@ -99,11 +124,19 @@ value called the *basis*:
 | differences | `DiffLevel`, `DiffAnnLevel`, `DiffAnnInvLevel`, `DiffAnnQuadLevel` | `x - basis`, with the scaling of the level type |
 | | `DiffPct`, `DiffAnnPct`, `DiffAnnInvPct`, `DiffAnnQuadPct` | the same, times 100 |
 | ratios | `RatioPct`, `RatioAnnPct` | `100 (x / basis - 1)` |
-| from the start | `DiffInitLevel`, `DiffInitPct` | `x - init`, `100 (x - init) / init`, with `init` the first value |
+| from the start | `DiffInitLevel`, `DiffInitPct` | `x - init`, `100 (x - init) / init`, with `init` the first value of a path |
 
-The `Ann` prefixes annualize quarterly values: a flow is multiplied by 4, a standard deviation by 2
-(the square root of 4), and `AnnInv` divides by 4. The types are in the `Transformations`
-submodule, which exports no names: import the ones you use, as above.
+`Ann`, `AnnInv` and `AnnQuad` in the level, percent and difference types annualize quarterly values:
+`Ann` multiplies a flow by 4, `AnnQuad` multiplies a standard deviation by 2 (the square root of 4),
+and `AnnInv` divides by 4. `RatioAnnPct` computes the same number as `RatioPct`; only its axis label
+differs. The types are in the `Transformations` submodule, which exports no names: import the ones
+you use, as above.
+
+`DiffInitLevel` and `DiffInitPct` measure the change from the starting period. Use them in
+[IRF plots](@ref plot-irfs) and in an `ImpulseMoment`, where `init` is the value under the same shock
+in period 1. If you write your own transformation,
+[`Transformations.requires_basis`](@ref) controls whether an `ImpulseMoment` that uses it needs a
+basis path.
 
 `DiffPct` and `RatioPct` answer different questions. Comparing 2.2 with a basis of 2.0, `DiffPct`
 gives `100 (2.2 - 2.0) = 20` and `RatioPct` gives `100 (2.2 / 2.0 - 1) = 10`. For a rate, such as an
@@ -127,7 +160,8 @@ A moment can first transform a value within an economy and then compare it with 
   its reported value with the base economy's reported value as the basis. With the default
   `Level()`, every economy shows its reported value.
 
-The base economy is the first by default; choose another with `base`:
+The base is the first model economy by default. To choose another, set `base` to a column name, or
+to a position counting only the model economies:
 
 ```@example mom
 compare_economies(moments, economies; base = :high_vol)
@@ -139,8 +173,8 @@ Now `high_vol` shows the values themselves, and `std_C` in the baseline column i
 The `compare_transform` keyword of `compare_economies` switches all comparisons on or off; it is
 not the same as a moment's `compare_transformation`, which chooses how one moment is compared. With
 `compare_transform = false` every economy shows the moment's own value. `stack_moments` puts
-the table in long form, columns `economy`, `moment` and `value` with one row per cell, to save or to
-plot:
+the table in long form, columns `economy`, `moment` and `value` with one row per cell, to plot or to
+pass to other packages:
 
 ```@example mom
 stack_moments(compare_economies(moments, economies; compare_transform = false))
@@ -227,32 +261,5 @@ end
 
 An out-of-range IRF period raises `BoundsError`. Requesting a part an `EconomyResult` lacks raises
 `KeyError`; an unsupported source raises `ArgumentError`. In a comparison table, a missing input
-or out-of-range period gives a `missing` cell so other economies can still be reported.
-
-## Advanced: reading moments from your own results
-
-To compare results stored in your own type, define `extract_moment_values(source, moment)` for
-each kind of moment you need. Return `(value, basis)`, where `value` is the untransformed number
-and `basis` is its reference value, or `nothing` to use the transformation's default.
-Calculated moments can then combine those inputs as usual:
-
-```@example mom
-struct MyEconomy
-    values::Dict{Symbol, Float64}
-end
-
-TransitionFunctionIteration.extract_moment_values(e::MyEconomy, m::SimulationMoment) =
-    (e.values[Symbol(m.stat, "_", m.var)], nothing)
-
-mine = (a = MyEconomy(Dict(:mean_C => 1.0, :std_C => 0.02)),
-        b = MyEconomy(Dict(:mean_C => 1.1, :std_C => 0.03)))
-compare_economies((mean_C = SimulationMoment(:C), cv_C = @CalculatedMoment sd(:C) / avg(:C)), mine)
-```
-
-For custom transformations, [`Transformations.requires_basis`](@ref) controls whether reading an
-impulse moment needs a separate reference path. To define a new kind of moment, subtype
-[`AbstractMoment`](@ref) and implement `extract_moment_values` for its sources. Supply fields or
-methods named `transformation` and `compare_transformation` to choose how it is reported.
-
-To build the same comparison from saved runs, see
-[Saving and Comparing Results with OutputVault](@ref).
+or out-of-range period gives a `missing` cell so other economies can still be reported. With a
+comparison such as `DiffLevel`, a cell is also `missing` if the base does not have the number.

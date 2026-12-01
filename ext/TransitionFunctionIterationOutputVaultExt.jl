@@ -58,7 +58,19 @@ read_group(g) = NamedTuple(Symbol(k) => (v = g[k]; v isa JLD2.Group ? read_group
 
 ## Saving and loading conveniences
 
+# Whether tables can be saved in `format`: a format must be set in the OutputVault configuration, and
+# its package loaded, since loading it is what defines `write_table` for that format.
+function can_write_tables(format)
+    return !isnothing(format) &&
+           hasmethod(OutputVault.Formats.write_table, Tuple{typeof(format), String, Any})
+end
+
 function TFI.save_result(rf::RunHandle, result; start = :ss, dirty_repo_check::Symbol = :warn)
+    # checked before anything in the run is replaced
+    if !can_write_tables(OutputVault.table_format(OutputVault.global_config()))
+        throw(ArgumentError("save_result writes tables: set `table_format` in Config and load " *
+                            "the package that format needs"))
+    end
     has(p) = hasproperty(result, p) && !isnothing(getproperty(result, p))
     if has(:obj)
         solution = has(:stv) ? (; result.obj, result.stv) : (; result.obj)
@@ -82,7 +94,11 @@ function TFI.save_result(rf::RunHandle, result; start = :ss, dirty_repo_check::S
         save_result_item(rf, "stats", result.stats)
     end
     if has(:irf)
-        save_result_item(rf, "irf/$start", result.irf)
+        # one IRFResult is saved under the label `start`; each entry of a NamedTuple under its name
+        irfs = result.irf isa TFI.IRFResult ? (; Symbol(start) => result.irf) : result.irf
+        for (label, irf) in pairs(irfs)
+            save_result_item(rf, "irf/$label", irf)
+        end
     end
     if has(:recursions)
         for (k, v) in pairs(result.recursions)
@@ -101,9 +117,13 @@ function load_solution(rf; model = nothing, native = false)
     return NamedTuple{parts}(map(p -> load_result_item(rf, "solution/$p", T(p); context = model), parts))
 end
 
+const PANELS = (simseries = SimulationPanel, errs = SimulationErrorPanel)
+
+# the panels the run holds
 function load_simulation(rf; kw...)
     data = load_result_item(rf, "simulation")
-    return (; simseries = SimulationPanel(data.simseries), errs = SimulationErrorPanel(data.errs))
+    held = filter(k -> haskey(data, k), keys(PANELS))
+    return NamedTuple{held}(map(k -> PANELS[k](data[k]), held))
 end
 
 function load_recursions(rf; kw...)
@@ -129,13 +149,10 @@ function TFI.load_result(rf::RunHandle, item::Symbol; model = nothing, native::B
     return LOADERS[item](rf; model, native)
 end
 
-function TFI.load_result(rf::RunHandle; model = nothing, native::Bool = false)
-    held = Set(first(split(p, '/')) for p in OutputVault.list_run(rf).items.path)
+# several items in one NamedTuple; the parts of the solution and of the simulation become its fields
+function TFI.load_result(rf::RunHandle, items::Tuple{Vararg{Symbol}}; model = nothing, native::Bool = false)
     out = Pair{Symbol, Any}[]
-    for item in keys(LOADERS)
-        if !(string(item) in held)
-            continue
-        end
+    for item in items
         value = TFI.load_result(rf, item; model, native)
         if item in (:solution, :simulation)
             append!(out, pairs(value))
@@ -144,6 +161,12 @@ function TFI.load_result(rf::RunHandle; model = nothing, native::Bool = false)
         end
     end
     return NamedTuple(out)
+end
+
+function TFI.load_result(rf::RunHandle; model = nothing, native::Bool = false)
+    held = Set(first(split(p, '/')) for p in OutputVault.list_run(rf).items.path)
+    items = filter(item -> string(item) in held, keys(LOADERS))
+    return TFI.load_result(rf, items; model, native)
 end
 
 # runs saved with OutputVault 0.3 hold one IRF from the steady state as irf/irf and irf/irf_paths
@@ -183,9 +206,9 @@ end
 
 ## Moments from saved runs
 #
-# compare_economies over saved runs queries the numbers the moments need (TFI._moment_rows), one
-# query per table, collects each run's numbers into a TFI.MomentRows and calls the compare_economies
-# of results in memory, which reads them back with TFI.extract_moment_values.
+# For the saved runs in a comparison, compare_economies calls TFI._read_saved: it queries the
+# numbers the moments need (TFI._moment_rows), one query per table, and collects each run's numbers
+# into a TFI.MomentRows, which is read back with TFI.extract_moment_values like results in memory.
 
 # TFI's tables, and where the fields of a row are in each table's query output: a column, or
 # `nothing` for a fixed value (group Symbol(""), period 0)
@@ -197,19 +220,24 @@ const SHAPES = (
     params = (query = QueryShape("params/params"; keys = (:parameter,), column = :stat),
               group = nothing, variable = :parameter, stat = :stat, period = nothing))
 
-const RunsByName = NamedTuple{<:Any, <:Tuple{Vararg{RunHandle}}}
+TFI._named_columns(pattern::RunPattern) = runs_by_name(pattern)
+TFI._is_saved(::RunHandle) = true
 
-function TFI.compare_economies(moments::NamedTuple, runs::Union{RunPattern, RunsByName}; start = :ss,
-                               parameters = nothing, kwargs...)
-    moments = TFI._as_moments(moments)
-    named = runs_by_name(runs)
-    table = query_moments(moments, collect(RunHandle, values(named)), Symbol(start), parameters)
-    return TFI.compare_economies(moments, moment_rows_by_run(table, named); parameters, kwargs...)
+# the economies with each saved run replaced by its numbers; a run with none of them is left out
+function TFI._read_saved(economies::NamedTuple, moments, start, parameters)
+    saved = Tuple(k for k in keys(economies) if TFI._is_saved(economies[k]))
+    runs = NamedTuple{saved}(economies)
+    table = query_moments(moments, collect(RunHandle, values(runs)), Symbol(start), parameters)
+    read = moment_rows_by_run(table, runs)
+    kept = Tuple(k for k in keys(economies) if !(k in saved) || haskey(read, k))
+    return NamedTuple{kept}(map(k -> get(read, k, economies[k]), kept))
 end
 
-runs_by_name(runs::NamedTuple) = runs
 function runs_by_name(pattern::RunPattern)
     found = find_runs(pattern)
+    if isempty(found)
+        @warn "No runs match $pattern"
+    end
     variants = [rf.variant for rf in found]
     if !allunique(variants)
         throw(ArgumentError("variants repeat across the runs ($(join(variants, ", "))); select runs with a narrower pattern"))
@@ -221,7 +249,7 @@ end
 # `parameters = :distinct` every saved parameter is read, since the names are not known beforehand;
 # named parameters are read like ParameterMoments.
 function query_moments(moments, runs, start, parameters)
-    wanted = collect(values(moments))
+    wanted = TFI.AbstractMoment[values(moments)...]
     if !isnothing(parameters) && parameters !== :distinct
         append!(wanted, [TFI.ParameterMoment(Symbol(p)) for p in parameters])
     end
@@ -258,9 +286,6 @@ function moment_rows_by_run(table, runs::NamedTuple)
     held = isnothing(table) ? Set() : Set(table.run)
     present = Tuple(k for k in keys(runs) if id(runs[k]) in held)
     absent = setdiff(keys(runs), present)
-    if isempty(present)
-        throw(ArgumentError("none of the runs $(join(keys(runs), ", ")) holds the numbers the moments need"))
-    end
     if !isempty(absent)
         @warn "Runs without the numbers the moments need are left out: $(join(absent, ", "))"
     end

@@ -11,7 +11,7 @@ and equilibrium quantities, simulates the economy, and computes impulse response
 
 It supports Transition Function Iteration (TFI, Elenev, Landvoigt, and Van Nieuwerburgh, 2021) and
 Simultaneous Transition and Policy Function Iteration (STPFI, Cao, Luo, and Nie, 2023). Results can
-be plotted, compared across economies, or passed directly to Tables.jl-compatible file writers.
+be plotted and compared across economies and, with additional packages, saved and reloaded.
 
 ## Installation
 
@@ -96,23 +96,55 @@ The `examples` folder contains two complete models:
    occasionally binding constraints, trend growth and Epstein-Zin preferences (`intermedap.pdf` has the
    model). It shows a steady state from a smaller system, bounds, normalization of expectations and
    errors, augmented simulation variables, and `solve_and_simulate` with options for each stage,
-   conditional moments and IRF paths. From a checkout of the repository, run it with
+   conditional moments and IRF paths. From a checkout of the repository, install the packages the
+   examples load and run it with
+   `julia --project=examples -e 'using Pkg; Pkg.instantiate()'` and then
    `julia --project=examples examples/intermedap.jl`.
 
-## Saving results
+## Saving and loading results
 
-Use [OutputVault.jl](https://www.vadimelenev.com/OutputVault.jl/stable/) to keep a solved model together with
-its simulations, moments and IRFs, record the code that produced them, and compare saved runs.
-Install OutputVault and Parquet2 alongside TFI, then follow the
-[saving and comparing guide](https://www.vadimelenev.com/TransitionFunctionIteration.jl/stable/guide/outputvault/).
+Saving is optional and needs additional packages:
+[OutputVault.jl](https://www.vadimelenev.com/OutputVault.jl/stable/), and
+[Parquet2.jl](https://gitlab.com/ExpandingMan/Parquet2.jl) for Parquet, currently the only supported
+table format. With them you can keep a solved model together with its simulations, moments and IRFs,
+record the code that produced them, reload them and compare saved runs.
+
+```julia
+using Pkg
+Pkg.add(["OutputVault", "Parquet2"])
+
+using TransitionFunctionIteration, OutputVault, Parquet2
+set_config!(Config(output_root = "results",
+                   table_format = OutputVault.Formats.ParquetFormat()))
+```
+
+To save results, work in a git repository. OutputVault files each run under your branch and records
+the commit. Only saving needs git.
+
+For a model `mdl`:
+
+```julia
+rf = RunHandle("base"; experdef = "v1")       # a run folder under results/<git branch>/
+result = solve_and_simulate(mdl)
+save_result(rf, result; start = :ergodic)     # replaces anything saved in this run
+loaded = load_result(rf; model = mdl)
+```
+
+The [saving and loading guide](https://www.vadimelenev.com/TransitionFunctionIteration.jl/stable/guide/outputvault/)
+covers what is saved, adding results to a run, loading all or part of it, and comparing saved runs
+with data and other results.
 
 ## Development
 
-From a checkout, run the tests and build the documentation with the commands below. Both need
-OutputVault checked out at `../OutputVault`.
+From a checkout, run the tests and build the documentation with the commands below.
 
 ```sh
 JULIA_NUM_THREADS=2 julia --project -e 'using Pkg; Pkg.test()'
 julia --project=docs -e 'using Pkg; Pkg.instantiate()'
 julia --project=docs docs/make.jl
 ```
+
+## AI use
+
+Parts of the code and most of the tests and documentation were written with Claude Code.
+Everything was reviewed by the author.

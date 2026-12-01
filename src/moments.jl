@@ -6,11 +6,11 @@
 #   property: `SimulationMoment`s read the `describe` statistics, `ImpulseMoment`s the IRFs and
 #   `ParameterMoment`s the model parameters.
 # - `extract_moment_values(source, moment)` is the single reading function: the value before the
-#   moment's transformation and the basis the transformation uses (`nothing`: its default). Every
-#   `getmoment` method, and so `compare_economies`, is built on it, so a new source needs only an
-#   `extract_moment_values` method for each leaf moment (`SimulationMoment`, `ImpulseMoment`,
-#   `ParameterMoment`); a `CalculatedMoment` reads its inputs from the same source and needs nothing
-#   more.
+#   moment's transformation, the basis the transformation uses (`nothing`: its default) and, for an
+#   impulse moment, the transformation's initial value. Every `getmoment` method, and so
+#   `compare_economies`, is built on it, so a new source needs only an `extract_moment_values`
+#   method for each leaf moment (`SimulationMoment`, `ImpulseMoment`, `ParameterMoment`); a
+#   `CalculatedMoment` reads its inputs from the same source and needs nothing more.
 # - Sources in this package: `SamplesTuple` (describe output) for simulation moments, `IRFResult` for
 #   impulse moments, `EconomyResult` (all three kinds) and `MomentRows` (all three kinds, the numbers
 #   of a saved run). A NamedTuple of sources, keyed by economy, is what the comparisons across
@@ -27,10 +27,6 @@ A specification of one number per economy: a statistic of a simulated variable
 ([`SimulationMoment`](@ref)), a point on an impulse response ([`ImpulseMoment`](@ref)), a model
 parameter ([`ParameterMoment`](@ref)) or a function of other moments ([`CalculatedMoment`](@ref)).
 Read it with [`getmoment`](@ref), tabulate it with [`compare_economies`](@ref).
-
-The interface of a moment type: an `extract_moment_values` method for each kind of source it can be read from,
-and the accessors `transformation` and `compare_transformation` (by default the fields of those
-names).
 """
 abstract type AbstractMoment end
 
@@ -76,16 +72,18 @@ SimulationMoment(var::Symbol; kwargs...) = SimulationMoment(; var, kwargs...)
     ImpulseMoment(; var, shock, period, stat=:mean, basis=:uncond, transformation=Transformations.Level(),
                     compare_transformation=Transformations.Level())
 
-A point on an impulse response: `stat` of `var` under `shock`, `period` periods into the IRF
-(`period` indexes the IRF lines, so it is the `__period` of the IRF table; 1 is the starting period).
+A point on an impulse response: `stat` of `var` under `shock` in `period`. Period 1 is the starting
+period.
 
-For a transformation that needs a basis, `basis` names the reference shock path (default `:uncond`),
-read at the same variable, statistic and period. Thus `DiffLevel` is the response and `RatioPct`
-the percentage response relative to that path. A transformation that ignores the basis, such as
-`Level`, reads only `shock`; the reference path need not exist. See
+Some transformations need a basis. It is the same variable, statistic and period under the `basis`
+shock, by default `:uncond`. For example, `DiffLevel` gives the response and `RatioPct` the
+percentage response. Transformations such as `Level` need no basis. See
 [`Transformations.requires_basis`](@ref).
-`compare_transformation` compares the reported values (the responses, for `DiffLevel`) of two
-economies, as for a [`SimulationMoment`](@ref).
+
+`DiffInitLevel` and `DiffInitPct` measure the change from period 1 of `shock`.
+
+`compare_transformation` compares the reported values of two economies, as for a
+[`SimulationMoment`](@ref).
 """
 @kwdef struct ImpulseMoment{T<:Transformations.AbstractTransformation, CT<:Transformations.AbstractTransformation} <: AbstractMoment
     var::Symbol
@@ -115,19 +113,19 @@ ParameterMoment(name::Symbol; kwargs...) = ParameterMoment(; name, kwargs...)
     CalculatedMoment(f, inputs; transformation=Transformations.Level(),
                      compare_transformation=Transformations.Level())
 
-A function of other moments: `f(nt)` where `nt` is a `NamedTuple` with the keys of `inputs` and, as
-values, the inputs read from the same economy with their own `transformation`s (their
-`compare_transformation`s are ignored: a comparison across economies is made once, on the result).
-`inputs` is a `NamedTuple` of moments, which may themselves be `CalculatedMoment`s.
+A moment computed from other moments, such as a ratio of two means.
+
+`inputs` is a NamedTuple of moments. `f` receives a NamedTuple with the same names. It holds the
+value of each input in one economy.
 
 ```julia
-CalculatedMoment(nt -> nt.irf_C / nt.irf_Y, (irf_C = ImpulseMoment(:C, :hike, 3), irf_Y = ImpulseMoment(:Y, :hike, 3)))
+CalculatedMoment(m -> m.C / m.Y, (C = SimulationMoment(:C), Y = SimulationMoment(:Y)))
 ```
 
-[`@CalculatedMoment`](@ref) writes the same thing as an expression. The `transformation` is applied
-to the result without a basis. The type is inferable when `f` is, and a lambda is a type of its own,
-so two specs with equal lambdas are not `==` and a spec cannot be stored by content; use a named
-function or a callable struct for that.
+Each input uses its own `transformation`. The inputs' `compare_transformation`s are not used. The
+keywords `transformation` and `compare_transformation` apply to the result of `f`.
+
+[`@CalculatedMoment`](@ref) is a shorter way to write the same thing.
 """
 struct CalculatedMoment{F, M<:NamedTuple, T<:Transformations.AbstractTransformation, CT<:Transformations.AbstractTransformation} <: AbstractMoment
     f::F
@@ -205,23 +203,27 @@ end
 
 """
     @CalculatedMoment expression
-    @CalculatedMoment names expression
+    @CalculatedMoment moments expression
 
-A [`CalculatedMoment`](@ref) written as an expression of moments. Every function call in the
-expression is evaluated as `lifted(f, args...)`: the plain call if no argument is a moment (so
-`SimulationMoment(:C)` is still a moment), otherwise a `CalculatedMoment` of the moment arguments, with
-the other arguments as constants. Any function of numbers works, operators included, and the result
-may be used in further expressions.
+Write a [`CalculatedMoment`](@ref) as an ordinary expression.
 
 ```julia
-ols = @CalculatedMoment cor_C_Y * sd_C / sd_Y    # three moments in scope
-@CalculatedMoment sqrt(SimulationMoment(:K; stat = :std)^2 + 2.0)
+mean_C = SimulationMoment(:C)
+mean_Y = SimulationMoment(:Y)
+ratio  = @CalculatedMoment mean_C / mean_Y
 ```
 
-With `names` (a NamedTuple or Dict of moments), a bare name that is not a variable in scope is read
-as `names[:name]`, so `@CalculatedMoment moments mean_C / mean_Y` refers to named moments directly; a
-name that is neither is an error. Only calls are lifted: `if`, `&&`, broadcasting and anonymous
-functions are left as they are, and a moment passed as a keyword argument is not lifted.
+You can use any function of numbers, including operators. Values that are not moments are constants.
+
+With a first argument `moments`, a NamedTuple or Dict, names can refer to its entries. A variable
+with the same name takes precedence.
+
+```julia
+@CalculatedMoment moments mean_C / mean_Y
+```
+
+Moments can only be positional arguments of function calls. They do not work with `if`, `&&`,
+broadcasting, anonymous functions or keyword arguments.
 """
 macro CalculatedMoment(ex)
     return esc(lift_calls(ex, nothing))
@@ -264,13 +266,14 @@ is a `KeyError` that names it.
     params::P = nothing
 end
 
-## Reading a moment: value and basis
+## Reading a moment: value, basis and initial value
 
 """
-    extract_moment_values(source, moment) -> (value, basis)
+    extract_moment_values(source, moment) -> (value, basis) or (value, basis, init)
 
 The moment's value in `source` before its transformation, and the basis the transformation uses
-(`nothing` for the transformation's default).
+(`nothing` for the transformation's default). An [`ImpulseMoment`](@ref) has a third element, the
+transformation's `init`: the same variable, statistic and shock in the starting period.
 """
 function extract_moment_values end
 
@@ -295,13 +298,14 @@ function _irf_line(irf::IRFResult, stat::Symbol, shock::Symbol)
 end
 
 function extract_moment_values(irf::IRFResult, m::ImpulseMoment)
-    path(shock) = begin
+    path(shock, period = m.period) = begin
         line = _irf_line(irf, m.stat, shock)
         m.var ∈ propertynames(line) || throw(KeyError("Variable name $(m.var) not found in the IRF"))
-        1 <= m.period <= length(line) || throw(BoundsError(line, m.period))
-        getproperty(line, m.var)[m.period]
+        1 <= period <= length(line) || throw(BoundsError(line, period))
+        getproperty(line, m.var)[period]
     end
-    return path(m.shock), Transformations.requires_basis(transformation(m)) ? path(m.basis) : nothing
+    basis = Transformations.requires_basis(transformation(m)) ? path(m.basis) : nothing
+    return path(m.shock), basis, path(m.shock, 1)
 end
 
 function _parameter(params::MomentArray, name::Symbol)
@@ -327,37 +331,80 @@ function extract_moment_values(r::EconomyResult, m::ParameterMoment)
 end
 
 # a calculated moment reads its inputs from the same source; this also nests
-extract_moment_values(source, m::CalculatedMoment) = (m.f(map(c -> getmoment(source, c), m.inputs)), nothing)
+function extract_moment_values(source, m::CalculatedMoment)
+    # `map` over the plain tuple: when moments nest, the compiler loses track of types inside
+    # Julia's `map` over a NamedTuple
+    inputs = map(c -> getmoment(source, c), values(m.inputs))
+    return m.f(NamedTuple{keys(m.inputs)}(inputs)), nothing
+end
 
 _transform(t, value, ::Nothing) = t(value)
 _transform(t, value, basis) = t(value; basis)
+_transform(t, value, ::Nothing, init) = t(value; init)
+_transform(t, value, basis, init) = t(value; basis, init)
 
 """
     getmoment(source, moment::AbstractMoment)
     getmoment(economies, moment, economy, base=1)
 
-The moment's value in `source` (`describe(...).moments` for a [`SimulationMoment`](@ref), an
-[`IRFResult`](@ref) for an [`ImpulseMoment`](@ref), or an [`EconomyResult`](@ref) for any), with its
-`transformation` applied.
+Return the value of `moment`, with its `transformation` applied.
 
-With `economies` (a NamedTuple of sources, keyed by economy name) the moment is read for
-`economy`: its reported value (`transformation` applied) if `economy` is the `base` (a name or
-position), otherwise `compare_transformation` of the economy's reported value with the base's
-reported value as the basis. With the default `Level` comparison, every economy shows its own
-reported value.
+`source` can be an [`EconomyResult`](@ref) for any moment. It can also be `describe(...).moments`
+for a [`SimulationMoment`](@ref), or an [`IRFResult`](@ref) for an [`ImpulseMoment`](@ref).
+
+The second form reads one cell of a [`compare_economies`](@ref) table. `economies` is a NamedTuple
+of sources. `economy` is the name of one of them.
+
+For the base economy, you get the moment's value. For another economy, the moment's
+`compare_transformation` compares its value with the value of the base economy. By default, this
+changes nothing.
+
+Give `base` as a name or a position. It is the first economy by default. An `ArgumentError` is
+thrown if there is no such economy.
 """
 getmoment(source, m::AbstractMoment) = _transform(transformation(m), extract_moment_values(source, m)...)
 
 ## Moments across economies
 
+# the name of the base economy, given by name or position; it must be one of the economies
+function _base_name(economies::NamedTuple, base::Symbol)
+    if !haskey(economies, base)
+        _unknown_base(economies, base)
+    end
+    return base
+end
+function _base_name(economies::NamedTuple, base::Integer)
+    if !(base in 1:length(economies))
+        _unknown_base(economies, base)
+    end
+    return keys(economies)[base]
+end
+@noinline function _unknown_base(economies, base)
+    names = isempty(economies) ? "there are none" : join(keys(economies), ", ")
+    throw(ArgumentError("base = $(repr(base)) is not one of the economies ($names)"))
+end
+
+@noinline function _base_without_moments(base)
+    throw(ArgumentError("the base economy $base has none of the moments"))
+end
+
 function getmoment(economies::NamedTuple, m::AbstractMoment, economy::Symbol, base::Union{Symbol, Integer} = 1)
-    base = base isa Integer ? keys(economies)[base] : base
+    base = _base_name(economies, base)
     economy ∈ keys(economies) || throw(KeyError("Economy name $economy not found in economies"))
     value = getmoment(economies[economy], m)
     if economy == base
         return value
     end
-    return compare_transformation(m)(value; basis = getmoment(economies[base], m))
+    return _compared(m, value, () -> getmoment(economies[base], m))
+end
+
+# `value` compared with the base's, which is read only for a comparison that uses it
+function _compared(m::AbstractMoment, value, base_value)
+    compare = compare_transformation(m)
+    if !Transformations.requires_basis(compare)
+        return compare(value)
+    end
+    return compare(value; basis = base_value())
 end
 
 ## The numbers of a saved run
@@ -368,13 +415,15 @@ end
 # where moments meet that layout: the OutputVault extension queries the rows the moments need and
 # collects each run's into a `MomentRows`, and `extract_moment_values` reads them back.
 
-# the rows a moment needs: one, or two for an impulse moment whose transformation needs the basis
+# the rows a moment needs, in the order they are read: its value; for an impulse moment also the
+# basis, if its transformation needs one, and the value in the starting period
 _moment_rows(m::SimulationMoment) = [(; shape = :stats, group = m.sample, variable = m.var, stat = m.stat, period = 0)]
 function _moment_rows(m::ImpulseMoment)
     rows = [(; shape = :irf, group = m.shock, variable = m.var, stat = m.stat, period = m.period)]
     if Transformations.requires_basis(transformation(m))
         push!(rows, (; shape = :irf, group = m.basis, variable = m.var, stat = m.stat, period = m.period))
     end
+    push!(rows, (; shape = :irf, group = m.shock, variable = m.var, stat = m.stat, period = 1))   # init
     return rows
 end
 _moment_rows(m::ParameterMoment) = [(; shape = :params, group = Symbol(""), variable = m.name, stat = :value, period = 0)]
@@ -393,14 +442,24 @@ struct MomentRows{K}
     values::Dict{K, Float64}
 end
 
-function extract_moment_values(d::MomentRows, m::Union{SimulationMoment, ImpulseMoment, ParameterMoment})
-    values = map(_moment_rows(m)) do r
+function extract_moment_values(d::MomentRows, m::Union{SimulationMoment, ParameterMoment})
+    return only(_row_values(d, m)), nothing
+end
+
+function extract_moment_values(d::MomentRows, m::ImpulseMoment)
+    values = _row_values(d, m)
+    basis = Transformations.requires_basis(transformation(m)) ? values[2] : nothing
+    return first(values), basis, last(values)
+end
+
+# the saved numbers of the moment's rows
+function _row_values(d::MomentRows, m::AbstractMoment)
+    return map(_moment_rows(m)) do r
         if !haskey(d.values, r)
             throw(KeyError("the saved run has no $(r.shape) number $(r.group), $(r.variable), $(r.stat), period $(r.period)"))
         end
         d.values[r]
     end
-    return first(values), length(values) == 2 ? values[2] : nothing
 end
 
 ## Parameters of an economy

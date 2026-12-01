@@ -13,9 +13,12 @@ Container for impulse-response function results returned by `simulate_irf`.
 
 Access individual shock paths with `irf.means.shock_name.varname`.
 
-An `IRFResult` is a table of its statistics (`__shock`, `__stat`, `__period`, then one column
-per variable); `irf_paths(irf)` is the table of raw paths. `IRFResult(stats_table)` and
-`IRFResult(stats_table, paths_table)` restore it from these tables, e.g. two parquet files.
+An `IRFResult` is also a table of its statistics, with the columns `__shock`, `__stat` and
+`__period`, then one column per variable. [`irf_paths`](@ref)`(irf)` is the table of its simulated
+draws.
+
+`IRFResult(stats)` and `IRFResult(stats, paths)` construct a result from such tables. `stats` must
+include the statistics `mean` and `std`. Without `paths`, the result has no draws.
 """
 struct IRFResult{M,D,S,P}
     means::M
@@ -79,6 +82,8 @@ Simulate impulse response functions (IRFs) from a solved model `obj`.
   The held periods are not part of the output.
 - `N`: number of Monte Carlo draws for expectation/fan charts
 - `seed`: random seed for reproducibility
+- `other_stats`: NamedTuple of extra statistics, such as `(; highest = maximum)`. Each function
+  receives one period's values across all paths. Read the results from `irf.other_stats`.
 
 Returns an `IRFResult` with mean and standard-deviation paths for each shock, and its
 `Provenance{IRFSettings}`.
@@ -144,7 +149,7 @@ function simulate_irf_shock(obj::ModelSolution,
     sim, _ = simulate(obj, exog; endog_start=start_endog, report_bounds=false, context_periods=hold_periods)
 
     # Summarize
-    _f(fcn, var) = map(fcn, eachrow(var))
+    _f(fcn, var) = map(float ∘ fcn, eachrow(var))   # integer and Boolean statistics as floats
     _summarize_stat(fcn)= StructArray(map(s -> _f(fcn, s), components(sim.data)))
     lines = map(fcn -> _summarize_stat(fcn), stat_fcns)
 
