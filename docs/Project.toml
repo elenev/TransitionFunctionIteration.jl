@@ -8,7 +8,6 @@ StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 TransitionFunctionIteration = "7ca8190d-a0e2-4989-8875-c3198677b17d"
 
 [sources]
-OutputVault = {path = "../../OutputVault"}
 TransitionFunctionIteration = {path = ".."}
 
 [compat]

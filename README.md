@@ -136,8 +136,7 @@ with data and other results.
 
 ## Development
 
-From a checkout, run the tests and build the documentation with the commands below. Both need
-OutputVault checked out at `../OutputVault`.
+From a checkout, run the tests and build the documentation with the commands below.
 
 ```sh
 JULIA_NUM_THREADS=2 julia --project -e 'using Pkg; Pkg.test()'
